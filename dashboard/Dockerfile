@@ -4,11 +4,12 @@
 FROM node:22-alpine AS frontend-builder
 WORKDIR /app/frontend
 
-COPY frontend/package*.json ./
-RUN npm install
+RUN corepack enable
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
 COPY frontend/ ./
-RUN npm run build
+RUN pnpm build
 
 # -------------------------------------------------------------
 # STAGE 2: Build Express TypeScript Backend
@@ -16,11 +17,12 @@ RUN npm run build
 FROM node:22-alpine AS backend-builder
 WORKDIR /app/backend
 
-COPY backend/package*.json ./
-RUN npm install
+RUN corepack enable
+COPY backend/package.json backend/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
 COPY backend/ ./
-RUN npm run build
+RUN pnpm build
 
 # -------------------------------------------------------------
 # STAGE 3: Production Runner
@@ -32,12 +34,13 @@ ENV NODE_ENV=production
 ENV PORT=8000
 
 # Install production dependencies for backend
-COPY backend/package*.json ./
-RUN npm install --omit=dev
+RUN corepack enable
+COPY backend/package.json backend/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile --prod
 
-# Copy compiled backend dist and initial data
+# Copy compiled backend dist (data/ is created at runtime)
 COPY --from=backend-builder /app/backend/dist ./dist
-COPY --from=backend-builder /app/backend/data ./data
+RUN mkdir -p data
 
 # Copy built frontend dist
 COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
