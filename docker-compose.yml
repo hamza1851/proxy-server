@@ -21,8 +21,8 @@ services:
       # Admin UIs are bound to localhost only (reach them with `ssh -L 8080:localhost:8080 you@server`).
       # DNS (53) is deliberately NOT published: devices reach AdGuard through the encrypted WireGuard tunnel,
       # so the server is never an open public resolver.
-      - "127.0.0.1:3000:3000/tcp"
-      - "127.0.0.1:8080:80/tcp"
+      - "127.0.0.1:${ADGUARD_WIZARD_PORT:-3000}:3000/tcp"
+      - "127.0.0.1:${ADGUARD_WEB_PORT:-8080}:80/tcp"
 
   wg-easy:
     image: ghcr.io/wg-easy/wg-easy:14
@@ -55,7 +55,7 @@ services:
       # WireGuard VPN tunnel UDP port
       - "51820:51820/udp"
       # wg-easy web UI: localhost only. Devices are added/removed from the panel (served over HTTPS by Caddy).
-      - "127.0.0.1:51821:51821/tcp"
+      - "127.0.0.1:${WG_UI_PORT:-51821}:51821/tcp"
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
@@ -131,9 +131,10 @@ services:
       proxy_net:
         ipv4_address: 10.2.0.60
     ports:
-      - "80:80/tcp"
-      - "443:443/tcp"
-      - "443:443/udp"
+      # change these if 80/443 are already used on the host (e.g. by nginx)
+      - "${PANEL_HTTP_PORT:-80}:80/tcp"
+      - "${PANEL_HTTPS_PORT:-443}:443/tcp"
+      - "${PANEL_HTTPS_PORT:-443}:443/udp"
     depends_on:
       - god-panel
 
