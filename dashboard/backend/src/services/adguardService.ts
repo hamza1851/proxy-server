@@ -12,7 +12,41 @@ export interface Sourced<T> {
 /** AdGuard reasons like FilteredBlackList / FilteredBlockedService / FilteredSafeBrowsing count as blocked. */
 const isBlockedReason = (reason?: string): boolean => Boolean(reason && /^Filtered/.test(reason) && reason !== 'FilteredSafeSearch');
 
+export type AdGuardIssue = 'unreachable' | 'auth' | 'setup' | null;
+
 export class AdGuardService {
+  /** Why the last AdGuard call failed (null = healthy). Surfaced in the UI so the fix is obvious. */
+  public static issue: AdGuardIssue = null;
+  private static lastSetupTry = 0;
+
+  /**
+   * First-run wizard auto-provisioning: before setup AdGuard only listens on :3000 and nothing on :80 works.
+   * Completes the wizard with ADGUARD_USER / ADGUARD_PASS so no manual browser step is needed.
+   */
+  public static async ensureSetup(): Promise<void> {
+    if (Date.now() - this.lastSetupTry < 15_000) return;
+    this.lastSetupTry = Date.now();
+    const setupBase = config.adguardHost.replace(/:\d+$/, '') + ':3000';
+    try {
+      const probe = await fetch(`${setupBase}/control/install/get_addresses`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (!probe.ok) return; // wizard not served -> already configured
+      const res = await fetch(`${setupBase}/control/install/configure`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          web: { ip: '0.0.0.0', port: 80 },
+          dns: { ip: '0.0.0.0', port: 53 },
+          username: config.adguardUser,
+          password: config.adguardPass
+        }),
+        signal: AbortSignal.timeout(10_000)
+      });
+      console.log(res.ok ? '[AdGuard] First-run setup completed automatically.' : `[AdGuard] Auto-setup failed: HTTP ${res.status} ${await res.text()}`);
+    } catch {
+      // setup port not reachable: AdGuard container is down or already configured
+    }
+  }
+
   private static getAuthHeader(): string {
     return 'Basic ' + Buffer.from(`${config.adguardUser}:${config.adguardPass}`).toString('base64');
   }
@@ -20,7 +54,15 @@ export class AdGuardService {
   private static warnedAuth = false;
 
   private static async call(path: string, init: RequestInit = {}): Promise<Response> {
-    const res = await this.callRaw(path, init);
+    let res: Response;
+    try {
+      res = await this.callRaw(path, init);
+    } catch (err) {
+      this.issue = 'unreachable';
+      this.ensureSetup().catch(() => {});
+      throw err;
+    }
+    this.issue = res.ok ? null : res.status === 401 || res.status === 403 ? 'auth' : 'setup';
     if (res.status === 401 && !this.warnedAuth) {
       this.warnedAuth = true;
       console.warn('[AdGuard] 401 Unauthorized – set ADGUARD_USER / ADGUARD_PASS in .env to the credentials from the AdGuard setup wizard. The panel shows no stats until this is fixed.');
