@@ -122,7 +122,7 @@ echo "   Login: admin / the PANEL_ADMIN_PASSWORD from .env, then change it under
 if [ -z "$PANEL_DOMAIN" ]; then
 echo "   No PANEL_DOMAIN set: using a self-signed certificate. To avoid the browser warning (and be safe"
 echo "   against man-in-the-middle), import ./caddy-data/caddy/pki/authorities/local/root.crt once, or set"
-echo "   PANEL_DOMAIN + PANEL_TLS=<your e-mail> in .env for a free Let's Encrypt certificate."
+echo "   PANEL_DOMAIN + PANEL_TLS_MODE=dns + CLOUDFLARE_API_TOKEN (see README) in .env for a free Let's Encrypt certificate."
 fi
 echo ""
 echo "Add devices in the panel (Device Ops -> Add device), then scan the QR with the WireGuard app."

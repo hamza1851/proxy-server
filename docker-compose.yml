@@ -118,12 +118,15 @@ services:
   # TLS terminator for the panel: automatic certificates, TLS 1.2/1.3 only, HTTP/2+3.
   # CPU cost is negligible (AES-NI / ChaCha20, one handshake per session) and certificates renew themselves.
   caddy:
-    image: caddy:2-alpine
+    build: ./caddy
+    image: cyberproxy-caddy
     container_name: caddy
     restart: unless-stopped
     environment:
       - PANEL_DOMAIN=${PANEL_DOMAIN:-${VPS_PUBLIC_IP}}
-      - PANEL_TLS=${PANEL_TLS:-internal}
+      - PANEL_TLS_MODE=${PANEL_TLS_MODE:-internal}
+      - ACME_EMAIL=${ACME_EMAIL:-}
+      - CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./caddy-data:/data
