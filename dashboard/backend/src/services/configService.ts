@@ -16,91 +16,38 @@ export interface ConfigDTO {
   description: string;
   isSecret: boolean;
   isSystem: boolean;
+  /** step-by-step help, comes from the registry (not stored) */
+  guide?: string;
   updatedAt: Date;
 }
 
+const def = (key: string, value: string, category: ConfigDTO['category'], description: string, guide: string): ConfigDTO => ({
+  key, value, category, description, guide, isSecret: false, isSystem: true, updatedAt: new Date()
+});
+
+/**
+ * Every directive here is actually read by the backend. `guide` is shown in the Config tab
+ * (step-by-step "where do I get this value").
+ */
 const DEFAULT_CONFIGS: ConfigDTO[] = [
-  {
-    key: 'VPS_PUBLIC_IP',
-    value: config.vpsPublicIp || '',
-    category: 'Network',
-    description: 'Public IPv4 address or FQDN domain of your VPS host. Used to generate WireGuard endpoints and encrypted DoH client configurations.',
-    isSecret: false,
-    isSystem: true,
-    updatedAt: new Date()
-  },
-  {
-    key: 'WG_PORT',
-    value: String(config.wgPort || 51820),
-    category: 'WireGuard',
-    description: 'UDP listening port for WireGuard VPN tunnel ingress.',
-    isSecret: false,
-    isSystem: true,
-    updatedAt: new Date()
-  },
-  {
-    key: 'WG_DEFAULT_DNS',
-    value: '10.2.0.100',
-    category: 'WireGuard',
-    description: 'Primary DNS server pushed to connected mobile and desktop VPN peers (AdGuard internal container IP).',
-    isSecret: false,
-    isSystem: true,
-    updatedAt: new Date()
-  },
-  {
-    key: 'DOH_URL',
-    value: '',
-    category: 'DNS',
-    description: 'Custom Encrypted DNS-over-HTTPS endpoint URL. If empty, automatically resolves as https://<VPS_PUBLIC_IP>/dns-query.',
-    isSecret: false,
-    isSystem: true,
-    updatedAt: new Date()
-  },
-  {
-    key: 'DOT_PORT',
-    value: '853',
-    category: 'DNS',
-    description: 'Standard TCP port for DNS-over-TLS (DoT) used by native Android Private DNS configurations.',
-    isSecret: false,
-    isSystem: true,
-    updatedAt: new Date()
-  },
-  {
-    key: 'CURFEW_DEFAULT_START',
-    value: '23',
-    category: 'Security',
-    description: 'Global default curfew freeze start hour (0-23 in 24-hour military format).',
-    isSecret: false,
-    isSystem: false,
-    updatedAt: new Date()
-  },
-  {
-    key: 'CURFEW_DEFAULT_END',
-    value: '6',
-    category: 'Security',
-    description: 'Global default curfew freeze release hour (0-23 in 24-hour military format).',
-    isSecret: false,
-    isSystem: false,
-    updatedAt: new Date()
-  },
-  {
-    key: 'KILLSWITCH_FAILSAFE_MODE',
-    value: 'hard-drop',
-    category: 'Security',
-    description: 'Emergency Master Killswitch behavior: "hard-drop" (null-route all queries) or "sinkhole" (redirect to local block portal).',
-    isSecret: false,
-    isSystem: false,
-    updatedAt: new Date()
-  },
-  {
-    key: 'DATA_RETENTION_DAYS',
-    value: '90',
-    category: 'System',
-    description: 'Monitoring telemetry & DNS query logs retention period in days (default: 90 days / 3 months). Purges records older than this threshold during retention jobs.',
-    isSecret: false,
-    isSystem: false,
-    updatedAt: new Date()
-  }
+  def('VPS_PUBLIC_IP', config.vpsPublicIp || '', 'Network',
+    'Public IPv4 address or domain of this server. Written into the Endpoint line of every generated WireGuard client config.',
+    'Run `curl -4 ifconfig.me` on the server, or copy the public IP from your VPS provider dashboard (Hetzner/DigitalOcean/AWS "Instances" page). Use a domain name only if its DNS A-record points at this server. Also set it in .env as VPS_PUBLIC_IP so wg-easy uses the same value.'),
+  def('WG_PORT', String(config.wgPort || 51820), 'WireGuard',
+    'UDP port WireGuard listens on. Used in the Endpoint of generated client configs.',
+    'Must match WG_PORT in docker-compose.yml (default 51820/udp). Open this UDP port in your VPS firewall / cloud security group, otherwise phones cannot connect.'),
+  def('WG_DEFAULT_DNS', '10.2.0.100', 'WireGuard',
+    'DNS server written into client configs. Must be AdGuard Home\'s address so every query is filtered.',
+    'Keep 10.2.0.100 (the adguardhome container IP in docker-compose.yml) unless you changed the network layout.'),
+  def('BLOCK_PAGE_ENABLED', 'true', 'DNS',
+    'true = blocked domains resolve to this panel and show your custom block screen. false = blocked domains simply fail to load (NXDOMAIN-style).',
+    'Works for plain http:// sites. https:// sites show the browser\'s certificate warning instead of the block screen (no one can serve a valid certificate for domains they do not own) — the site is still blocked.'),
+  def('BLOCK_PAGE_IP', '10.2.0.50', 'DNS',
+    'IP address AdGuard returns for blocked domains (must serve the block page on port 80).',
+    'Keep 10.2.0.50 (the god-panel container). Only change it if you moved the panel to another address on the proxy network.'),
+  def('DATA_RETENTION_DAYS', '90', 'System',
+    'How long DNS query history is kept. Older records are deleted by the nightly retention job.',
+    'Any whole number of days. 90 = 3 months. Lower it to save database space.')
 ];
 
 export class ConfigService {
@@ -110,8 +57,9 @@ export class ConfigService {
         this.writeLocal(DEFAULT_CONFIGS);
         return DEFAULT_CONFIGS;
       }
-      const data = fs.readFileSync(LOCAL_CONFIG_PATH, 'utf-8');
-      return JSON.parse(data);
+      const stored: ConfigDTO[] = JSON.parse(fs.readFileSync(LOCAL_CONFIG_PATH, 'utf-8'));
+      const missing = DEFAULT_CONFIGS.filter((d) => !stored.some((c) => c.key === d.key));
+      return missing.length ? [...stored, ...missing] : stored;
     } catch {
       return DEFAULT_CONFIGS;
     }
@@ -145,7 +93,24 @@ export class ConfigService {
     }
   }
 
+  private static withGuide(list: ConfigDTO[]): ConfigDTO[] {
+    const known = new Map(DEFAULT_CONFIGS.map((d) => [d.key, d]));
+    // drop directives from older versions that nothing reads any more (so the UI never lists dummy settings)
+    return list
+      .filter((c) => !c.isSystem || known.has(c.key))
+      .map((c) => ({ ...c, guide: known.get(c.key)?.guide }));
+  }
+
+  public static async getValue(key: string, fallback = ''): Promise<string> {
+    const found = (await this.getAll()).find((c) => c.key === key);
+    return found && found.value.trim() ? found.value.trim() : fallback;
+  }
+
   public static async getAll(): Promise<ConfigDTO[]> {
+    return this.withGuide(await this.getAllRaw());
+  }
+
+  private static async getAllRaw(): Promise<ConfigDTO[]> {
     if (isDbConnected()) {
       try {
         const docs = await SystemConfigModel.find().sort({ category: 1, key: 1 }).lean();
@@ -260,29 +225,13 @@ export class ConfigService {
   public static async getRuntimeConfig(): Promise<{
     vpsIp: string;
     wgPort: number;
-    dohUrl: string;
-    dotPort: number;
     wireguardDns: string;
   }> {
-    const all = await this.getAll();
-    const getVal = (k: string, fallback: string) => {
-      const found = all.find((c) => c.key === k);
-      return (found && found.value.trim()) ? found.value.trim() : fallback;
-    };
-
-    const vpsIp = getVal('VPS_PUBLIC_IP', config.vpsPublicIp || '');
-    const wgPort = Number(getVal('WG_PORT', String(config.wgPort || 51820)));
-    const customDoh = getVal('DOH_URL', '');
-    const dohUrl = customDoh || (vpsIp ? `https://${vpsIp}/dns-query` : '');
-    const dotPort = Number(getVal('DOT_PORT', '853'));
-    const wireguardDns = getVal('WG_DEFAULT_DNS', '10.2.0.100');
-
-    return {
-      vpsIp,
-      wgPort,
-      dohUrl,
-      dotPort,
-      wireguardDns
-    };
+    const [vpsIp, wgPort, wireguardDns] = await Promise.all([
+      this.getValue('VPS_PUBLIC_IP', config.vpsPublicIp || ''),
+      this.getValue('WG_PORT', String(config.wgPort || 51820)),
+      this.getValue('WG_DEFAULT_DNS', '10.2.0.100')
+    ]);
+    return { vpsIp, wgPort: Number(wgPort) || 51820, wireguardDns };
   }
 }

@@ -9,6 +9,8 @@ router.get('/devices/:id', DevicesController.getById);
 router.put('/devices/:id', DevicesController.update);
 router.post('/devices/:id/bypass', DevicesController.toggleBypass);
 router.post('/devices/:id/freeze', DevicesController.freezeDevice);
+router.get('/devices/:id/wg-config', DevicesController.getWireGuardConfig);
+router.put('/devices/:id/curfew', DevicesController.setCurfew);
 router.get('/devices/:id/monitoring', DevicesController.getDeviceMonitoring);
 router.post('/devices/:id/splash', SplashController.updateSplash);
 

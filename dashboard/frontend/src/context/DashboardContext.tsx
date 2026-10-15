@@ -52,6 +52,7 @@ interface DashboardContextType {
   toggleKillswitch: () => Promise<void>;
   toggleDeviceBypass: (id: string, bypassed: boolean) => Promise<void>;
   freezeDevice: (id: string, minutes: number) => Promise<void>;
+  setDeviceCurfew: (id: string, curfew: { enabled: boolean; startHour: number; endHour: number }) => Promise<boolean>;
   toggleUniversalService: (serviceId: string) => Promise<void>;
   addUniversalWebsite: (domain: string) => Promise<void>;
   removeUniversalWebsite: (domain: string) => Promise<void>;
@@ -383,6 +384,12 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (ok) await quiet(fetchDevices)();
   };
 
+  const setDeviceCurfew = async (id: string, curfew: { enabled: boolean; startHour: number; endHour: number }) => {
+    const ok = await act('Curfew schedule', () => ApiClient.setCurfew(id, curfew), curfew.enabled ? `Curfew ${curfew.startHour}:00–${curfew.endHour}:00 saved` : 'Scheduled curfew disabled');
+    if (ok) await quiet(fetchDevices)();
+    return ok;
+  };
+
   const toggleUniversalService = async (serviceId: string) => {
     playBeep(850, 0.04);
     const previous = blockedServices;
@@ -514,6 +521,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         toggleKillswitch,
         toggleDeviceBypass,
         freezeDevice,
+        setDeviceCurfew,
         toggleUniversalService,
         addUniversalWebsite,
         removeUniversalWebsite,

@@ -98,15 +98,24 @@ export interface SystemConfigItem {
   description: string;
   isSecret: boolean;
   isSystem: boolean;
+  /** step-by-step "where do I get this value" help */
+  guide?: string;
   updatedAt?: string;
 }
 
 export interface RuntimeConfig {
   vpsIp: string;
   wgPort: number;
-  dohUrl: string;
-  dotPort: number;
   wireguardDns: string;
+}
+
+export interface IntegrationStatus {
+  adguard: { ok: boolean; issue: 'unreachable' | 'auth' | 'setup' | null };
+  wireguard: { ok: boolean; peers: number };
+  database: { ok: boolean };
+  vpsIp: { ok: boolean; value: string };
+  enforcement: { ok: boolean };
+  blockPage: { ok: boolean; mode: string | null; ip: string | null };
 }
 
 export interface ServiceDefinition {

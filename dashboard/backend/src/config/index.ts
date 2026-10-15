@@ -52,6 +52,17 @@ const resolveDataPath = (): string => {
   return candidates[0];
 };
 
+// wg-easy's client list: mounted at /etc/wireguard in docker, ./wireguard-data when running from the repo
+const resolveWgConfig = (): string => {
+  if (process.env.WG_CONFIG_PATH) return process.env.WG_CONFIG_PATH;
+  const candidates = [
+    '/etc/wireguard/wg0.json',
+    path.resolve(process.cwd(), '../../wireguard-data/wg0.json'),
+    path.resolve(process.cwd(), 'wireguard-data/wg0.json')
+  ];
+  return candidates.find((c) => fs.existsSync(c)) || candidates[0];
+};
+
 const resolveFrontendDist = (): string => {
   if (process.env.FRONTEND_DIST_PATH) return process.env.FRONTEND_DIST_PATH;
   const candidates = [
@@ -88,7 +99,11 @@ if (adminPassword === KNOWN_DEFAULT_PASSWORD) {
 
 export const config = {
   port: Number(process.env.PORT) || Number(process.env.DASHBOARD_PORT) || 8000,
-  adguardHost: process.env.ADGUARD_HOST || 'http://adguard:80',
+  // Inside docker-compose this is set to http://10.2.0.100:80. Running the backend directly on your machine
+  // (pnpm dev) it talks to the AdGuard container's published web port (see docker-compose.dev.yml).
+  adguardHost: process.env.ADGUARD_HOST || 'http://localhost:8080',
+  // AdGuard's first-run wizard port (published as 3001 in docker-compose.dev.yml, 3000 inside docker-compose)
+  adguardSetupUrl: process.env.ADGUARD_SETUP_URL || '',
   adguardUser: process.env.ADGUARD_USER || 'admin',
   adguardPass,
   dataPath: resolveDataPath(),
@@ -100,5 +115,7 @@ export const config = {
   vpsPublicIp: process.env.VPS_PUBLIC_IP || '',
   wgPort: Number(process.env.WG_PORT) || 51820,
   // wg-easy's client list (mount ./wireguard-data read-only into the panel container)
-  wgConfigPath: process.env.WG_CONFIG_PATH || '/etc/wireguard/wg0.json'
+  // port-80 listener that serves the block screen to anyone AdGuard redirects here
+  blockPagePort: Number(process.env.BLOCK_PAGE_PORT ?? 80),
+  wgConfigPath: resolveWgConfig()
 } as const;

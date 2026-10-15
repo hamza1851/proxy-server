@@ -5,6 +5,7 @@ import { DeviceModel } from '../db/models/Device.js';
 import { isDbConnected } from '../db/connection.js';
 import { RuleSyncService } from './ruleSyncService.js';
 import { AdGuardService } from './adguardService.js';
+import { ConfigService } from './configService.js';
 
 interface WgPeer { id: string; name: string; ip: string; enabled: boolean }
 
@@ -24,6 +25,38 @@ export class DeviceService {
     } catch {
       return [];
     }
+  }
+
+  /** Real WireGuard client file for a peer, built from wg-easy's wg0.json (keys never leave the server except to the logged-in operator). */
+  public static async buildWireGuardConfig(id: string): Promise<string | null> {
+    try {
+      const raw = JSON.parse(fs.readFileSync(config.wgConfigPath, 'utf-8'));
+      const c = raw.clients?.[id];
+      if (!c || !raw.server?.publicKey) return null;
+      const rt = await ConfigService.getRuntimeConfig();
+      if (!rt.vpsIp) throw new Error('VPS_PUBLIC_IP is not configured');
+      return [
+        '[Interface]',
+        `PrivateKey = ${c.privateKey}`,
+        `Address = ${c.address}/24`,
+        `DNS = ${rt.wireguardDns}`,
+        '',
+        '[Peer]',
+        `PublicKey = ${raw.server.publicKey}`,
+        ...(c.preSharedKey ? [`PresharedKey = ${c.preSharedKey}`] : []),
+        'AllowedIPs = 0.0.0.0/0, ::/0',
+        `Endpoint = ${rt.vpsIp}:${rt.wgPort}`,
+        'PersistentKeepalive = 25',
+        ''
+      ].join('\n');
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('VPS_PUBLIC_IP')) throw err;
+      return null;
+    }
+  }
+
+  public static peerCount(): number {
+    return this.readWireGuardPeers().length;
   }
 
   /** IPs that made a DNS query in the last 5 min (from AdGuard's real query log), cached 10s. */

@@ -317,5 +317,17 @@ Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for more informa
 - `JWT_SECRET` may be left empty (random per-boot secret) or set with `openssl rand -hex 32`.
 - Set `ADGUARD_USER` / `ADGUARD_PASS` to the credentials from the AdGuard wizard. If they're wrong the panel shows a **DEMO DATA** banner instead of real stats.
 - The killswitch writes a `/.*/` rule inside a marked `CYBERPROXY MANAGED BLOCK` in AdGuard's custom rules; your own rules are never touched.
-- `ENFORCE_RULES=true` (default `false`) additionally pushes global custom domains, per-device custom domains and active curfews into that block. It needs AdGuard to see each device's WireGuard IP (`10.8.0.x`).
+- `ENFORCE_RULES` (default `true`) also mirrors every WireGuard device into AdGuard as a client (per-device service blocks, bypass), pushes custom domains and curfews, and points blocked domains at the panel's block screen. wg-easy is configured not to NAT traffic to the proxy network so AdGuard sees each device's real `10.8.0.x` address. Set `false` to make the panel read-only.
 - MongoDB is no longer published on the host; only containers on `proxy_net` can reach it.
+
+
+## Local development
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d adguardhome mongodb
+printf 'ADGUARD_USER=admin\nMONGODB_URI=mongodb://localhost:27017/cyberproxy\n' > dashboard/backend/.env
+cd dashboard/backend && pnpm install && pnpm dev      # API on :8000
+cd dashboard/frontend && pnpm install && pnpm dev     # UI on :3000
+```
+
+The backend reaches AdGuard on `localhost:8080` and completes its first-run wizard automatically (via `localhost:3001`) using `ADGUARD_USER` / `ADGUARD_PASS`. To see WireGuard devices locally, the backend must be able to read `wireguard-data/wg0.json` (it is root-owned: `sudo chmod a+r wireguard-data/wg0.json`).

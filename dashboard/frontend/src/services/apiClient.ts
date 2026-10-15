@@ -8,6 +8,7 @@ import {
   AuthResponse,
   OperatorUser,
   SystemConfigItem,
+  IntegrationStatus,
   RuntimeConfig,
   MonitoringStorageStats,
   PurgeResult
@@ -190,6 +191,18 @@ export class ApiClient {
 
   public static async getConfigs(): Promise<{ configs: SystemConfigItem[]; runtime: RuntimeConfig }> {
     return this.request<{ configs: SystemConfigItem[]; runtime: RuntimeConfig }>('/config');
+  }
+
+  public static async getConfigStatus(): Promise<IntegrationStatus> {
+    return this.request<IntegrationStatus>('/config/status');
+  }
+
+  public static async getWireGuardConfig(id: string): Promise<string> {
+    return (await this.request<{ config: string }>(`/devices/${encodeURIComponent(id)}/wg-config`)).config;
+  }
+
+  public static async setCurfew(id: string, curfew: { enabled: boolean; startHour: number; endHour: number }): Promise<{ success: boolean; device: Device }> {
+    return this.request(`/devices/${encodeURIComponent(id)}/curfew`, { method: 'PUT', body: JSON.stringify(curfew) });
   }
 
   public static async getRuntimeConfig(): Promise<RuntimeConfig> {

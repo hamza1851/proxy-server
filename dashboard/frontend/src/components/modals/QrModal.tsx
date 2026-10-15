@@ -5,6 +5,7 @@ import { useDashboard } from '../../context/DashboardContext.js';
 import { Modal } from '../common/Modal.js';
 import { useToast } from '../common/Toast.js';
 import { copyText } from '../../lib/utils.js';
+import { ApiClient } from '../../services/apiClient.js';
 
 export const QrModal: React.FC = () => {
   const { qrModalOpen, setQrModalOpen, selectedDevice, runtimeConfig, setActiveTab } = useDashboard();
@@ -14,24 +15,29 @@ export const QrModal: React.FC = () => {
   const [qrFailed, setQrFailed] = useState(false);
 
   const vpsIp = runtimeConfig?.vpsIp || '';
-  const wgPort = runtimeConfig?.wgPort || 51820;
-  const dohUrl = runtimeConfig?.dohUrl || (vpsIp ? `https://${vpsIp}/dns-query` : 'https://YOUR_VPS_IP/dns-query');
-  const wgDns = runtimeConfig?.wireguardDns || '10.2.0.100';
+  const [wireguardConfig, setWireguardConfig] = useState('');
+  const [cfgError, setCfgError] = useState<string | null>(null);
 
-  const wireguardConfig = `[Interface]
-PrivateKey = <DEVICE_PRIVATE_KEY>
-Address = ${selectedDevice?.ip || '<ASSIGNED_IP>'}/24
-DNS = ${wgDns}
-
-[Peer]
-PublicKey = <SERVER_PUBLIC_KEY>
-Endpoint = ${vpsIp || 'YOUR_VPS_IP'}:${wgPort}
-AllowedIPs = 0.0.0.0/0, ::/0
-PersistentKeepalive = 25`;
+  // Real config (this peer's keys from wg-easy), fetched on demand and never cached.
+  useEffect(() => {
+    if (!qrModalOpen || !selectedDevice) return;
+    let cancelled = false;
+    setWireguardConfig('');
+    setCfgError(null);
+    ApiClient.getWireGuardConfig(selectedDevice.id)
+      .then((c) => !cancelled && setWireguardConfig(c))
+      .catch((e) => !cancelled && setCfgError(e instanceof Error ? e.message : 'Could not load config'));
+    return () => {
+      cancelled = true;
+    };
+  }, [qrModalOpen, selectedDevice?.id, runtimeConfig?.vpsIp]);
 
   // Rendered locally – the config never leaves the browser (it used to be sent to api.qrserver.com).
   useEffect(() => {
-    if (!qrModalOpen) return;
+    if (!qrModalOpen || !wireguardConfig) {
+      setQrSrc(null);
+      return;
+    }
     let cancelled = false;
     setQrFailed(false);
     QRCode.toDataURL(wireguardConfig, { errorCorrectionLevel: 'M', margin: 1, width: 320, color: { dark: '#04070a', light: '#ffffff' } })
@@ -75,10 +81,10 @@ PersistentKeepalive = 25`;
       maxWidth="max-w-2xl"
     >
       <div className="space-y-4 text-xs">
-        {!vpsIp && (
+        {(cfgError || !vpsIp) && (
           <div role="alert" className="p-2.5 bg-cyber-red/10 border border-cyber-red/50 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-cyber-red text-[11px]">
             <span className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 flex-none" aria-hidden /> VPS public IP is not configured.
+              <AlertTriangle className="w-4 h-4 flex-none" aria-hidden /> {cfgError || 'VPS public IP is not configured.'}
             </span>
             <button
               type="button"
@@ -88,20 +94,16 @@ PersistentKeepalive = 25`;
               }}
               className="inline-flex items-center font-bold underline hover:text-white min-h-8"
             >
-              Configure in Matrix <ArrowRight className="w-3 h-3 ml-1" aria-hidden />
+              Open Config <ArrowRight className="w-3 h-3 ml-1" aria-hidden />
             </button>
           </div>
         )}
-
-        <div role="note" className="p-2.5 bg-cyber-amber/10 border border-cyber-amber/40 rounded-sm text-cyber-amber text-[11px] leading-relaxed">
-          This is a <b>template</b>: the key fields are placeholders. Generate the real per-device keys in wg-easy, or paste yours in before importing.
-        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-[200px_1fr] gap-4">
           <div className="flex flex-col items-center justify-center p-3 rounded-sm bg-black/40 border border-cyber-line">
             <div className="w-44 h-44 bg-white p-1.5 rounded-sm flex items-center justify-center">
               {qrSrc && !qrFailed ? (
-                <img src={qrSrc} alt="QR code of the WireGuard configuration template" className="w-full h-full object-contain" style={{ imageRendering: 'pixelated' }} />
+                <img src={qrSrc} alt="QR code of this device's WireGuard configuration" className="w-full h-full object-contain" style={{ imageRendering: 'pixelated' }} />
               ) : (
                 <span className="text-[10px] text-slate-600 text-center px-2">{qrFailed ? 'QR generation failed' : 'Rendering…'}</span>
               )}
@@ -111,27 +113,17 @@ PersistentKeepalive = 25`;
 
           <div className="min-w-0 space-y-3">
             <div>
-              <span className="cp-label block mb-1.5">Encrypted DNS (DoH / iOS profile)</span>
-              <div className="flex items-center gap-2 bg-black/40 border border-cyber-line p-2 rounded-sm">
-                <span className="truncate text-cyber-green text-[11px] flex-1 select-all">{dohUrl}</span>
-                <button type="button" onClick={() => doCopy(dohUrl, 'doh')} className="p-2 -m-1 text-cyber-mu hover:text-white" aria-label="Copy DoH URL">
-                  {copiedType === 'doh' ? <Check className="w-3.5 h-3.5 text-cyber-green" /> : <Copy className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-            </div>
-
-            <div>
               <span className="cp-label block mb-1.5">WireGuard client file</span>
               <pre tabIndex={0} className="bg-black/40 border border-cyber-line p-2 rounded-sm text-[10.5px] text-cyber-mu h-28 overflow-auto whitespace-pre select-all">
-                {wireguardConfig}
+                {wireguardConfig || (cfgError ? '' : 'Loading…')}
               </pre>
             </div>
 
             <div className="flex flex-col xs:flex-row gap-2">
-              <button type="button" className="cp-btn flex-1" data-tone="cyan" onClick={() => doCopy(wireguardConfig, 'wg')}>
+              <button type="button" className="cp-btn flex-1" data-tone="cyan" onClick={() => doCopy(wireguardConfig, 'wg')} disabled={!wireguardConfig}>
                 {copiedType === 'wg' ? <Check className="w-3.5 h-3.5" aria-hidden /> : <Copy className="w-3.5 h-3.5" aria-hidden />} {copiedType === 'wg' ? 'Copied' : 'Copy config'}
               </button>
-              <button type="button" className="cp-btn flex-1" data-tone="ghost" onClick={download}>
+              <button type="button" className="cp-btn flex-1" data-tone="ghost" onClick={download} disabled={!wireguardConfig}>
                 <Download className="w-3.5 h-3.5" aria-hidden /> Download
               </button>
             </div>

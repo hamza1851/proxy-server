@@ -1,0 +1,14 @@
+# Local development: run only the backing services and start the panel with `pnpm dev`.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d adguardhome mongodb
+# Ports are remapped so they do not clash with vite (3000), systemd-resolved (53).
+services:
+  adguardhome:
+    ports: !override
+      - "3001:3000/tcp"   # first-run wizard (the panel completes it automatically)
+      - "8080:80/tcp"     # web UI + API the panel talks to
+      # DNS (53) is not published in dev; the panel only needs the web API
+    entrypoint: !reset null
+    cap_add: !reset []
+  mongodb:
+    ports:
+      - "27017:27017"

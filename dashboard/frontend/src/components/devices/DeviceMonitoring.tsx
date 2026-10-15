@@ -4,6 +4,7 @@ import { useDashboard } from '../../context/DashboardContext.js';
 import { StatCard } from '../common/StatCard.js';
 import { Panel } from '../common/Panel.js';
 import { formatNumber, errMsg } from '../../lib/utils.js';
+import { CurfewEditor } from './CurfewEditor.js';
 import { PurgeConfirmModal } from '../modals/PurgeConfirmModal.js';
 import { hasManualFreeze } from './DeviceRoster.js';
 
@@ -168,6 +169,7 @@ export const DeviceMonitoring: React.FC = () => {
           variant={isCurfewActive ? 'amber' : 'green'}
         />
       </div>
+      <CurfewEditor device={selectedDevice} />
       {scheduledOnly && <p className="text-[11px] text-cyber-amber -mt-2">Locked by the nightly schedule. It lifts automatically at {pad(selectedDevice.curfew.endHour)}:00.</p>}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

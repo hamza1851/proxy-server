@@ -52,6 +52,7 @@ export class RulesController {
         res.status(502).json({ success: false, error: 'AdGuard Home did not accept the update' });
         return;
       }
+      RuleSyncService.syncSoon();
       res.json({
         success,
         services,
