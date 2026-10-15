@@ -98,10 +98,9 @@ fi
 if command -v ufw &> /dev/null && sudo ufw status 2>/dev/null | grep -q "Status: active"; then
     echo "[+] Configuring UFW firewall rules..."
     sudo ufw allow 51820/udp comment 'WireGuard VPN Tunnel'
-    sudo ufw allow 51821/tcp comment 'WireGuard Web UI'
-    sudo ufw allow 3000/tcp comment 'AdGuard Home Initial Wizard'
-    sudo ufw allow 8080/tcp comment 'AdGuard Home Web Dashboard'
-    sudo ufw allow 8888/tcp comment 'God-Level Cyber-Command Dashboard'
+    sudo ufw allow 80/tcp comment 'HTTP (certificate issuance + redirect)'
+    sudo ufw allow 443/tcp comment 'Panel over HTTPS'
+    sudo ufw allow 443/udp comment 'Panel over HTTP/3'
     sudo ufw reload
     echo "[✓] Firewall rules configured."
 fi
@@ -117,23 +116,15 @@ echo "================================================================="
 echo "  🎉 CONGRATULATIONS! YOUR GOD-LEVEL PROXY SERVER IS LIVE!"
 echo "================================================================="
 echo ""
-echo "⚡ [MASTER COMMAND CENTER] GOD-LEVEL CYBER-COMMAND HUD:"
-echo "   URL: http://${VPS_PUBLIC_IP}:${DASH_PORT}"
-echo "   (Live telemetry, real-time intercept feed, instant killswitch & target matrix)"
+PANEL_HOST=${PANEL_DOMAIN:-$VPS_PUBLIC_IP}
+echo "⚡ OPERATOR PANEL (HTTPS):  https://${PANEL_HOST}"
+echo "   Login: admin / the PANEL_ADMIN_PASSWORD from .env, then change it under Config Matrix."
+if [ -z "$PANEL_DOMAIN" ]; then
+echo "   No PANEL_DOMAIN set: using a self-signed certificate. To avoid the browser warning (and be safe"
+echo "   against man-in-the-middle), import ./caddy-data/caddy/pki/authorities/local/root.crt once, or set"
+echo "   PANEL_DOMAIN + PANEL_TLS=<your e-mail> in .env for a free Let's Encrypt certificate."
+fi
 echo ""
-echo "1. Initial AdGuard Home Setup (1-minute wizard):"
-echo "   URL: http://${VPS_PUBLIC_IP}:3000"
-echo "   Set your admin username and password."
-echo ""
-echo "2. WireGuard Web UI (Client & QR Code Generator):"
-echo "   URL: http://${VPS_PUBLIC_IP}:51821"
-echo "   Password: ${WG_ADMIN_PASSWORD}"
-echo "   - Click '+ New Client' (e.g., 'My-Phone', 'My-Laptop', 'My-iPad')"
-echo ""
-echo "3. Connect Your Devices:"
-echo "   📱 Mobile (Android / iPhone / iPad):"
-echo "      Install free 'WireGuard' app, tap '+', and scan the QR code."
-echo ""
-echo "   💻 Computer (Windows / macOS / Linux):"
-echo "      Download the '.conf' profile from the web UI and import it into WireGuard."
+echo "Add devices in the panel (Device Ops -> Add device), then scan the QR with the WireGuard app."
+echo "AdGuard / wg-easy admin UIs listen on localhost only:  ssh -L 8080:localhost:8080 -L 51821:localhost:51821 <user>@${VPS_PUBLIC_IP}"
 echo "================================================================="

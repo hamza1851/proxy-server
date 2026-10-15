@@ -112,6 +112,8 @@ export interface RuntimeConfig {
 export interface IntegrationStatus {
   adguard: { ok: boolean; issue: 'unreachable' | 'auth' | 'setup' | null };
   wireguard: { ok: boolean; peers: number };
+  wgAdmin: { ok: boolean };
+  https: { ok: boolean };
   database: { ok: boolean };
   vpsIp: { ok: boolean; value: string };
   enforcement: { ok: boolean };

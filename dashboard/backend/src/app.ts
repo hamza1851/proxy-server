@@ -14,6 +14,8 @@ import { RuleSyncService } from './services/ruleSyncService.js';
 export const app = express();
 
 app.disable('x-powered-by');
+// behind the Caddy TLS proxy: trust X-Forwarded-* from private (docker) ranges so req.ip / req.secure are the real client's
+app.set('trust proxy', 'loopback, linklocal, uniquelocal');
 app.use(cors());
 app.use(express.json({ limit: '256kb' }));
 

@@ -1,19 +1,9 @@
 import { Request, Response } from 'express';
-import crypto from 'crypto';
-import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { config } from '../config/index.js';
-import { UserModel } from '../db/models/User.js';
-import { isDbConnected } from '../db/connection.js';
+import { AdminService } from '../services/adminService.js';
 import { AuthRequest } from '../middleware/authMiddleware.js';
 import { recordLoginFailure, clearLoginFailures } from '../middleware/loginRateLimit.js';
-
-/** Constant-time string compare (hashes first so differing lengths don't leak). */
-const safeEqual = (a: string, b: string): boolean => {
-  const ha = crypto.createHash('sha256').update(a).digest();
-  const hb = crypto.createHash('sha256').update(b).digest();
-  return crypto.timingSafeEqual(ha, hb);
-};
 
 export class AuthController {
   public static async login(req: Request, res: Response): Promise<void> {
@@ -24,29 +14,8 @@ export class AuthController {
         return;
       }
 
-      let authenticated = false;
-      let userRole = 'operator';
-
-      if (isDbConnected()) {
-        const user = await UserModel.findOne({ username });
-        if (user) {
-          const match = await bcrypt.compare(password, user.passwordHash);
-          if (match) {
-            authenticated = true;
-            userRole = user.role;
-          }
-        }
-      }
-
-      // Check against configured environment fallback credentials
-      if (!authenticated) {
-        const userOk = safeEqual(username, config.adminUser);
-        const passOk = safeEqual(password, config.adminPassword);
-        if (userOk && passOk) {
-          authenticated = true;
-          userRole = 'operator';
-        }
-      }
+      const authenticated = await AdminService.verify(username, password);
+      const userRole = 'operator';
 
       if (!authenticated) {
         recordLoginFailure(req);
@@ -73,6 +42,28 @@ export class AuthController {
     } catch (err) {
       console.error('[AuthController] Login error:', err);
       res.status(500).json({ error: 'Authentication internal error' });
+    }
+  }
+
+  public static async changePassword(req: AuthRequest, res: Response): Promise<void> {
+    const { currentPassword, newPassword } = req.body ?? {};
+    if (!req.user || typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+      res.status(400).json({ error: 'currentPassword and newPassword are required' });
+      return;
+    }
+    try {
+      const err = await AdminService.changePassword(currentPassword, newPassword);
+      if (err) {
+        recordLoginFailure(req); // brute-forcing the current password through this endpoint shares the login limiter
+        res.status(400).json({ error: err });
+        return;
+      }
+      // every older token is now invalid; hand this session a fresh one
+      const token = jwt.sign({ username: req.user.username, role: req.user.role }, config.jwtSecret, { expiresIn: '7d' });
+      res.json({ success: true, token, message: 'Password changed. Other sessions have been signed out.' });
+    } catch (e) {
+      console.error('[AuthController] Change password error:', e);
+      res.status(500).json({ error: 'Could not change password' });
     }
   }
 

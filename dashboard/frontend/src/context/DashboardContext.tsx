@@ -52,6 +52,8 @@ interface DashboardContextType {
   toggleKillswitch: () => Promise<void>;
   toggleDeviceBypass: (id: string, bypassed: boolean) => Promise<void>;
   freezeDevice: (id: string, minutes: number) => Promise<void>;
+  addDevice: (name: string) => Promise<boolean>;
+  removeDevice: (id: string) => Promise<boolean>;
   setDeviceCurfew: (id: string, curfew: { enabled: boolean; startHour: number; endHour: number }) => Promise<boolean>;
   toggleUniversalService: (serviceId: string) => Promise<void>;
   addUniversalWebsite: (domain: string) => Promise<void>;
@@ -384,6 +386,22 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (ok) await quiet(fetchDevices)();
   };
 
+  const addDevice = async (name: string) => {
+    let id: string | undefined;
+    const ok = await act('Add device', async () => { id = (await ApiClient.createDevice(name)).id; }, `Device "${name}" created — open its QR to onboard it`);
+    if (ok) {
+      await quiet(fetchDevices)();
+      if (id) setSelectedDeviceId(id);
+    }
+    return ok;
+  };
+
+  const removeDevice = async (id: string) => {
+    const ok = await act('Remove device', () => ApiClient.deleteDevice(id), 'Device removed');
+    if (ok) await quiet(fetchDevices)();
+    return ok;
+  };
+
   const setDeviceCurfew = async (id: string, curfew: { enabled: boolean; startHour: number; endHour: number }) => {
     const ok = await act('Curfew schedule', () => ApiClient.setCurfew(id, curfew), curfew.enabled ? `Curfew ${curfew.startHour}:00–${curfew.endHour}:00 saved` : 'Scheduled curfew disabled');
     if (ok) await quiet(fetchDevices)();
@@ -521,6 +539,8 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         toggleKillswitch,
         toggleDeviceBypass,
         freezeDevice,
+        addDevice,
+        removeDevice,
         setDeviceCurfew,
         toggleUniversalService,
         addUniversalWebsite,
