@@ -282,7 +282,7 @@ const IntegrationChecklist: React.FC = () => {
       ok: st.https.ok,
       title: 'HTTPS (encrypted panel traffic)',
       detail: st.https.ok ? 'This session is encrypted (TLS)' : 'This session is NOT encrypted',
-      guide: 'Open the panel through https://<your-domain-or-ip> (Caddy, port 443). Best: set PANEL_DOMAIN to a domain pointing at the server and PANEL_TLS to your e-mail for a free trusted Let\'s Encrypt certificate. With only an IP, Caddy uses a self-signed certificate: import caddy-data/caddy/pki/authorities/local/root.crt into your device/browser once, otherwise a man-in-the-middle could swap the certificate when you click through the warning.'
+      guide: 'Best: use your own subdomain with a trusted certificate. 1) Add a DNS A record (e.g. proxy.yourdomain.com → server IP) in Cloudflare (free; move your domain\'s nameservers there if needed). 2) Create a Cloudflare API token (My Profile → API Tokens → Create → "Edit zone DNS" template, limited to your zone). 3) In .env set PANEL_DOMAIN=proxy.yourdomain.com, PANEL_TLS_MODE=dns, CLOUDFLARE_API_TOKEN=<token>, then run docker compose up -d --build caddy. No open port 80/443 needed. Without a domain Caddy uses a self-signed certificate: import caddy-data/caddy/pki/authorities/local/root.crt once on each device, otherwise clicking through the browser warning would let a man-in-the-middle swap the certificate.'
     },
     {
       ok: st.vpsIp.ok,

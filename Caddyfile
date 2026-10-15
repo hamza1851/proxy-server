@@ -1,15 +1,29 @@
 # HTTPS front door for the panel.
-#  PANEL_DOMAIN : your domain (real Let's Encrypt certificate) or the server IP (self-signed, see README)
-#  PANEL_TLS    : "internal" = Caddy's own local CA (default, works for an IP)
-#                 an e-mail address = obtain a free Let's Encrypt certificate (requires PANEL_DOMAIN to be a domain
-#                 pointing at this server, ports 80/443 open)
+#  PANEL_DOMAIN    : your (sub)domain, e.g. proxy.example.com – or the server IP
+#  PANEL_TLS_MODE  : internal = Caddy's own CA (self-signed; default, works for an IP)
+#                    dns      = free trusted Let's Encrypt certificate via DNS challenge (Cloudflare API token);
+#                               needs no open port 80/443, so it works next to nginx/other web servers
+#                    acme     = Let's Encrypt via HTTP challenge (needs ports 80+443 free on the host)
 {
 	# browsers send no SNI when connecting to a bare IP – serve the panel certificate anyway
 	default_sni {$PANEL_DOMAIN}
 }
 
+(tls_internal) {
+	tls internal
+}
+(tls_dns) {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		resolvers 1.1.1.1 8.8.8.8
+	}
+}
+(tls_acme) {
+	tls {$ACME_EMAIL}
+}
+
 {$PANEL_DOMAIN} {
-	tls {$PANEL_TLS:internal}
+	import tls_{$PANEL_TLS_MODE:internal}
 	encode zstd gzip
 	reverse_proxy 10.2.0.50:8000
 	header {

@@ -333,7 +333,15 @@ The backend reaches AdGuard on `localhost:8080` and completes its first-run wiza
 
 ## Security model
 
-- **Panel traffic is encrypted.** Caddy terminates TLS 1.2/1.3 (HTTP/2 + HTTP/3) in front of the panel. The panel itself publishes no port. Set `PANEL_DOMAIN` (a domain pointing at the server) and `PANEL_TLS=<your e-mail>` in `.env` for a free, auto-renewing Let's Encrypt certificate. With only an IP, Caddy uses its own CA: import `caddy-data/caddy/pki/authorities/local/root.crt` once on your devices, otherwise you must click through a warning, which is exactly what a man-in-the-middle needs.
+- **Panel traffic is encrypted.** Caddy terminates TLS 1.2/1.3 (HTTP/2 + HTTP/3) in front of the panel; the panel itself publishes no port. `PANEL_TLS_MODE` in `.env` selects the certificate: `dns` (recommended – trusted Let's Encrypt certificate through a Cloudflare DNS challenge, needs no open port 80/443), `acme` (HTTP challenge, needs ports 80+443) or `internal` (self-signed; import `caddy-data/caddy/pki/authorities/local/root.crt` once per device, otherwise you click through a warning, which is exactly what a man-in-the-middle needs).
+
+### Trusted HTTPS on your own subdomain (Cloudflare DNS challenge)
+
+1. Put your domain on Cloudflare (free plan): add the site, then change the nameservers at your registrar to the two Cloudflare gives you.
+2. In Cloudflare → DNS add an **A** record: name `proxy`, content = your server IP, **proxy status: DNS only (grey cloud)**.
+3. Cloudflare → My Profile → API Tokens → *Create Token* → template **Edit zone DNS** → zone resources: your domain only → copy the token.
+4. In the server's `.env`: `PANEL_DOMAIN=proxy.yourdomain.com`, `PANEL_TLS_MODE=dns`, `CLOUDFLARE_API_TOKEN=<token>`.
+5. `docker compose up -d --build caddy` → open `https://proxy.yourdomain.com[:PANEL_HTTPS_PORT]`. Certificates renew automatically.
 - **Device traffic is encrypted** by WireGuard (ChaCha20-Poly1305, in-kernel, very low CPU). DNS is **not** published on the public internet – devices reach AdGuard only through the tunnel, so the server is never an open resolver.
 - **Admin UIs** (AdGuard, wg-easy) listen on `127.0.0.1` only; use `ssh -L 8080:localhost:8080 -L 51821:localhost:51821 user@server` when you need them.
 - **Operator password:** change it in *Config Matrix → Operator password* (there is a strong-password generator). It is stored only as a salted bcrypt hash (cost 12); `PANEL_ADMIN_PASSWORD` is used just once, on first boot. Changing it signs out every other session.
