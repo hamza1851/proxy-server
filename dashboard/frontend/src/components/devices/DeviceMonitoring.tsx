@@ -62,7 +62,7 @@ export const DeviceMonitoring: React.FC = () => {
   const storedCount = monitoringStorageStats?.devices.find((d) => d.deviceId === selectedDevice.id)?.recordCount ?? 0;
   // Only trust the stats if they belong to the device on screen (avoids flashing the previous device's numbers)
   const stats = selectedMonitoring?.deviceId === selectedDevice.id ? selectedMonitoring : null;
-  const demo = stats?.dataSource === 'demo';
+  const demo = stats?.dataSource === 'offline';
   const dash = '—';
 
   const curfewWindow = selectedDevice.curfew?.enabled
@@ -142,7 +142,7 @@ export const DeviceMonitoring: React.FC = () => {
 
       {demo && (
         <div role="status" className="text-[11px] text-cyber-amber bg-cyber-amber/10 border border-cyber-amber/40 px-3 py-2 rounded-sm">
-          Demo data — AdGuard Home is unreachable, so the 24h numbers below are placeholders rather than real traffic.
+          AdGuard Home is unreachable — no traffic data available right now.
         </div>
       )}
 

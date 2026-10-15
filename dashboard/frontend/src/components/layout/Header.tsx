@@ -76,7 +76,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleCli, isCliOpen }) => {
   }, [menuOpen]);
 
   const killed = Boolean(telemetry?.emergencyKillswitch);
-  const demo = telemetry?.dataSource === 'demo';
+  const demo = telemetry?.dataSource === 'offline';
 
   const iconBtn =
     'cp-btn !px-0 !min-w-10 sm:!min-w-10 [&>svg]:w-4 [&>svg]:h-4';
@@ -211,7 +211,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleCli, isCliOpen }) => {
         {!error && demo && (
           <div role="status" className="bg-cyber-amber/10 border-t border-cyber-amber/40 text-cyber-amber text-[11px] px-3 py-1.5 flex items-center justify-center gap-2 text-center">
             <Radiation className="w-3.5 h-3.5 flex-none" aria-hidden />
-            DEMO DATA — AdGuard Home is unreachable, query stats and the stream are simulated
+            AdGuard Home is unreachable — query stats and the live stream are unavailable
           </div>
         )}
         {killed && (

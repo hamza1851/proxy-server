@@ -35,7 +35,7 @@ export class TelemetryController {
         activeDevicesCount: devices.filter((d) => d.status === 'online').length,
         totalDevicesCount: devices.length,
         timestamp: new Date().toISOString(),
-        dataSource: statsLive ? 'live' : 'demo'
+        dataSource: statsLive ? 'live' : 'offline'
       });
     } catch (err) {
       console.error('[TelemetryController] Error:', err);
@@ -46,9 +46,9 @@ export class TelemetryController {
   public static async getQueries(_req: Request, res: Response): Promise<void> {
     try {
       const { data, live } = await AdGuardService.getQueryLog();
-      // only real queries go into the retention database – demo rows used to be stored as if they were real
+      // only real queries go into the retention database – nothing is persisted when AdGuard is down
       if (live) CleanupService.persistQueryEntries(data).catch(() => {});
-      res.setHeader('X-Data-Source', live ? 'live' : 'demo');
+      res.setHeader('X-Data-Source', live ? 'live' : 'offline');
       res.json(data);
     } catch (err) {
       console.error('[TelemetryController] Error:', err);

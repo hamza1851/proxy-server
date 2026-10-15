@@ -5,7 +5,7 @@ const TIMEOUT_MS = 3000;
 
 export interface Sourced<T> {
   data: T;
-  /** false → AdGuard was unreachable and `data` is simulated placeholder content */
+  /** false → AdGuard was unreachable and `data` is empty */
   live: boolean;
 }
 
@@ -23,7 +23,7 @@ export class AdGuardService {
     const res = await this.callRaw(path, init);
     if (res.status === 401 && !this.warnedAuth) {
       this.warnedAuth = true;
-      console.warn('[AdGuard] 401 Unauthorized – set ADGUARD_USER / ADGUARD_PASS in .env to the credentials from the AdGuard setup wizard. The panel shows DEMO data until this is fixed.');
+      console.warn('[AdGuard] 401 Unauthorized – set ADGUARD_USER / ADGUARD_PASS in .env to the credentials from the AdGuard setup wizard. The panel shows no stats until this is fixed.');
     }
     return res;
   }
@@ -45,20 +45,9 @@ export class AdGuardService {
       const res = await this.call('/control/stats');
       if (res.ok) return { data: await res.json(), live: true };
     } catch {
-      // fall through to demo data
+      // fall through: unreachable
     }
-    return {
-      live: false,
-      data: {
-        num_dns_queries: 14285,
-        num_blocked_filtering: 3842,
-        num_replaced_safebrowsing: 112,
-        num_replaced_parental: 54,
-        avg_processing_time: 0.012,
-        top_queried_domains: [],
-        top_blocked_domains: []
-      }
-    };
+    return { live: false, data: { num_dns_queries: 0, num_blocked_filtering: 0, num_replaced_safebrowsing: 0, num_replaced_parental: 0, avg_processing_time: 0 } };
   }
 
   /** Raw (live) query log, or null when AdGuard can't be reached. */
@@ -92,37 +81,7 @@ export class AdGuardService {
     const live = await this.fetchLiveQueryLog(limit);
     if (live) return { data: live, live: true };
 
-    // Demo stream – clearly flagged to the UI, and never persisted.
-    const domains = [
-      { q: 'api.tiktokv.com', s: 'blocked', r: 'Target: TikTok Rule' },
-      { q: 'graph.instagram.com', s: 'blocked', r: 'Target: Instagram Rule' },
-      { q: 'api.github.com', s: 'allowed', r: 'Upstream Cloudflare DNS' },
-      { q: 'adservice.google.com', s: 'blocked', r: 'Anti-Tracker Defense' },
-      { q: 'sentry.io', s: 'allowed', r: 'Encrypted DoH' },
-      { q: 'telemetry.apple.com', s: 'blocked', r: 'Telemetry Filter' }
-    ];
-    const clients = [
-      { ip: '10.8.0.2', name: 'Demo phone' },
-      { ip: '10.8.0.3', name: 'Demo laptop' },
-      { ip: '10.8.0.4', name: 'Demo tablet' }
-    ];
-    return {
-      live: false,
-      data: Array.from({ length: 15 }).map((_, i) => {
-        const target = domains[i % domains.length];
-        const client = clients[i % clients.length];
-        return {
-          id: `demo-${i + 1}`,
-          time: new Date(Date.now() - i * 14000).toISOString(),
-          clientIp: client.ip,
-          clientName: client.name,
-          question: target.q,
-          status: target.s as QueryLogEntry['status'],
-          reason: target.r,
-          elapsedMs: 0.012 + (i % 5) * 0.003
-        };
-      })
-    };
+    return { data: [], live: false };
   }
 
   /** Larger live sample for per-device analytics (null when AdGuard is down). */

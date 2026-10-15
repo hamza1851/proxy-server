@@ -98,5 +98,7 @@ export const config = {
   adminUser: process.env.PANEL_ADMIN_USER || 'admin',
   adminPassword,
   vpsPublicIp: process.env.VPS_PUBLIC_IP || '',
-  wgPort: Number(process.env.WG_PORT) || 51820
+  wgPort: Number(process.env.WG_PORT) || 51820,
+  // wg-easy's client list (mount ./wireguard-data read-only into the panel container)
+  wgConfigPath: process.env.WG_CONFIG_PATH || '/etc/wireguard/wg0.json'
 } as const;
