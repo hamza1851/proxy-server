@@ -310,3 +310,12 @@ Feel free to check the [issues page](https://github.com/hamza1851/proxy-server/i
 ## 📄 License
 
 Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for more information.
+
+## 🔐 Dashboard security & behaviour notes
+
+- **Change `PANEL_ADMIN_PASSWORD`** in `.env`. The old example value was public; the panel logs a warning on boot while it is still in use.
+- `JWT_SECRET` may be left empty (random per-boot secret) or set with `openssl rand -hex 32`.
+- Set `ADGUARD_USER` / `ADGUARD_PASS` to the credentials from the AdGuard wizard. If they're wrong the panel shows a **DEMO DATA** banner instead of real stats.
+- The killswitch writes a `/.*/` rule inside a marked `CYBERPROXY MANAGED BLOCK` in AdGuard's custom rules; your own rules are never touched.
+- `ENFORCE_RULES=true` (default `false`) additionally pushes global custom domains, per-device custom domains and active curfews into that block. It needs AdGuard to see each device's WireGuard IP (`10.8.0.x`).
+- MongoDB is no longer published on the host; only containers on `proxy_net` can reach it.

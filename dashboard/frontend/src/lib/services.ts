@@ -1,0 +1,23 @@
+export interface ServiceDef {
+  id: string;
+  name: string;
+  shortName: string;
+  category: string;
+  /** 3-letter monogram shown on the tile */
+  mono: string;
+  tone: 'green' | 'cyan' | 'red' | 'amber';
+}
+
+/** Single source of truth for AdGuard blocked-service ids used across the UI + CLI. */
+export const SERVICES: ServiceDef[] = [
+  { id: 'tiktok', name: 'TikTok', shortName: 'TikTok', category: 'Distraction', mono: 'TKT', tone: 'red' },
+  { id: 'instagram', name: 'Instagram', shortName: 'Instagram', category: 'Social Feed', mono: 'IGM', tone: 'red' },
+  { id: 'youtube', name: 'YouTube Shorts', shortName: 'YouTube', category: 'Video Stream', mono: 'YTS', tone: 'red' },
+  { id: 'facebook', name: 'Facebook & Meta', shortName: 'Meta', category: 'Social Network', mono: 'FBK', tone: 'cyan' },
+  { id: 'adult', name: 'Adult & NSFW', shortName: 'Adult', category: 'Safety Protocol', mono: '18+', tone: 'red' },
+  { id: 'gambling', name: 'Gambling & Bets', shortName: 'Gambling', category: 'Financial Risk', mono: 'BET', tone: 'amber' },
+  { id: 'gaming', name: 'Online Gaming', shortName: 'Gaming', category: 'Bandwidth Drain', mono: 'GME', tone: 'cyan' },
+  { id: 'trackers', name: 'Telemetry & Ads', shortName: 'Trackers', category: 'Privacy Shields', mono: 'TRK', tone: 'green' }
+];
+
+export const SERVICE_IDS = SERVICES.map((s) => s.id);

@@ -1,4 +1,5 @@
 import path from 'path';
+import crypto from 'crypto';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 
@@ -65,17 +66,37 @@ const resolveFrontendDist = (): string => {
   return candidates[0];
 };
 
+const KNOWN_DEFAULT_PASSWORD = 'ProxyMaster2025!';
+const KNOWN_DEFAULT_JWT_SECRETS = ['cyber-proxy-super-secret-key-2025', 'cyber-proxy-super-secret-key-2025-change-me', 'change-me', ''];
+
+const rawJwt = process.env.JWT_SECRET || '';
+const jwtIsDefault = KNOWN_DEFAULT_JWT_SECRETS.includes(rawJwt);
+// The old fallback secret is public (it lives in the repo), so anyone could forge an admin token.
+// If it is unset / still the published value, use a random per-boot secret instead (sessions reset on restart).
+const jwtSecret = jwtIsDefault ? crypto.randomBytes(48).toString('hex') : rawJwt;
+
+const adminPassword = process.env.PANEL_ADMIN_PASSWORD || KNOWN_DEFAULT_PASSWORD;
+const adguardPass = process.env.ADGUARD_PASS || KNOWN_DEFAULT_PASSWORD;
+
+export const securityWarnings: string[] = [];
+if (jwtIsDefault) {
+  securityWarnings.push('JWT_SECRET is unset or still the published default – using a random per-boot secret. Set a long random JWT_SECRET in .env to keep sessions across restarts.');
+}
+if (adminPassword === KNOWN_DEFAULT_PASSWORD) {
+  securityWarnings.push('PANEL_ADMIN_PASSWORD is still the published default "ProxyMaster2025!" – anyone who has read the repo can log in. Change it in .env NOW.');
+}
+
 export const config = {
   port: Number(process.env.PORT) || Number(process.env.DASHBOARD_PORT) || 8000,
   adguardHost: process.env.ADGUARD_HOST || 'http://adguard:80',
   adguardUser: process.env.ADGUARD_USER || 'admin',
-  adguardPass: process.env.ADGUARD_PASS || 'ProxyMaster2025!',
+  adguardPass,
   dataPath: resolveDataPath(),
   frontendDistPath: resolveFrontendDist(),
   mongoUri: process.env.MONGODB_URI || '',
-  jwtSecret: process.env.JWT_SECRET || 'cyber-proxy-super-secret-key-2025',
+  jwtSecret,
   adminUser: process.env.PANEL_ADMIN_USER || 'admin',
-  adminPassword: process.env.PANEL_ADMIN_PASSWORD || 'ProxyMaster2025!',
+  adminPassword,
   vpsPublicIp: process.env.VPS_PUBLIC_IP || '',
   wgPort: Number(process.env.WG_PORT) || 51820
 } as const;

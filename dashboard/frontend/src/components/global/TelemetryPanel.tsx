@@ -1,106 +1,121 @@
 import React from 'react';
-import { Cpu, HardDrive, Clock, ShieldX, Radio, AlertOctagon } from 'lucide-react';
+import { Cpu, HardDrive, Clock, ShieldX, Radio, AlertOctagon, Power } from 'lucide-react';
 import { useDashboard } from '../../context/DashboardContext.js';
 import { StatCard } from '../common/StatCard.js';
-import { TacticalButton } from '../common/TacticalButton.js';
 import { formatNumber, formatUptime } from '../../lib/utils.js';
 
 export const TelemetryPanel: React.FC = () => {
-  const { telemetry, toggleKillswitch } = useDashboard();
+  const { telemetry, toggleKillswitch, loading } = useDashboard();
+  const [busy, setBusy] = React.useState(false);
+  const [armed, setArmed] = React.useState(false);
 
   const isKillswitchActive = Boolean(telemetry?.emergencyKillswitch);
+  const ready = Boolean(telemetry);
+
+  // Engaging the killswitch drops *all* DNS – require a deliberate second tap. Releasing is one tap.
+  React.useEffect(() => {
+    if (!armed) return;
+    const t = window.setTimeout(() => setArmed(false), 4000);
+    return () => window.clearTimeout(t);
+  }, [armed]);
+
+  const onKillswitch = async () => {
+    if (!isKillswitchActive && !armed) {
+      setArmed(true);
+      return;
+    }
+    setArmed(false);
+    setBusy(true);
+    try {
+      await toggleKillswitch();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const mem = telemetry?.system.memoryUsage;
+  const dash = '—';
 
   return (
     <div className="space-y-4">
-      {/* Killswitch Alert Banner if engaged */}
       {isKillswitchActive && (
-        <div className="bg-cyber-danger/20 border-2 border-cyber-danger text-cyber-danger p-4 rounded-lg flex items-center justify-between animate-pulse shadow-[0_0_25px_rgba(255,0,85,0.4)]">
-          <div className="flex items-center space-x-3">
-            <AlertOctagon className="w-8 h-8 flex-shrink-0" />
-            <div>
-              <div className="font-hud font-extrabold text-sm tracking-wider">
-                EMERGENCY MASTER KILLSWITCH ENGAGED
-              </div>
-              <div className="text-xs font-mono text-slate-300">
-                All external DNS egress is hard-dropped. Zero traffic passes outside the encrypted perimeter.
-              </div>
+        <div
+          role="alert"
+          data-tone="red"
+          className="cp-panel cp-hazard p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-glow-red"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <AlertOctagon className="w-8 h-8 flex-none text-cyber-red animate-led" aria-hidden />
+            <div className="min-w-0">
+              <div className="font-hud font-bold text-sm tracking-[0.16em] text-cyber-red">EMERGENCY MASTER KILLSWITCH ENGAGED</div>
+              <div className="text-xs text-cyber-ink/80">All DNS resolution is being refused. Devices have no internet until you disengage.</div>
             </div>
           </div>
-          <TacticalButton
-            variant="danger"
-            size="md"
-            onClick={toggleKillswitch}
-          >
-            DISENGAGE
-          </TacticalButton>
+          <button type="button" className="cp-btn" data-tone="red" data-variant="solid" onClick={onKillswitch} disabled={busy}>
+            {busy ? 'Working…' : 'Disengage'}
+          </button>
         </div>
       )}
 
-      {/* Primary Metrics Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <StatCard
           label="CPU LOAD"
-          value={`${telemetry?.system.cpuUsage || 0}%`}
-          subValue={telemetry?.system.platform || 'Linux'}
-          icon={<Cpu />}
+          value={ready ? `${telemetry!.system.cpuUsage}%` : dash}
+          subValue={telemetry?.system.platform}
+          progress={telemetry?.system.cpuUsage}
+          icon={<Cpu className="w-4 h-4" />}
           variant="cyan"
         />
-
         <StatCard
           label="RAM USAGE"
-          value={`${telemetry?.system.memoryUsage.percentage || 0}%`}
-          subValue={`${telemetry?.system.memoryUsage.used || 0} MB / ${telemetry?.system.memoryUsage.total || 0} MB`}
-          icon={<HardDrive />}
+          value={ready && mem ? `${mem.percentage}%` : dash}
+          subValue={mem ? `${mem.used}/${mem.total} MB` : undefined}
+          progress={mem?.percentage}
+          icon={<HardDrive className="w-4 h-4" />}
           variant="cyan"
         />
-
         <StatCard
           label="PROXY UPTIME"
-          value={formatUptime(telemetry?.system.uptime || 0)}
-          subValue="STABLE // CORE 1"
-          icon={<Clock />}
+          value={ready ? formatUptime(telemetry!.system.uptime) : dash}
+          subValue={telemetry?.system.hostname}
+          icon={<Clock className="w-4 h-4" />}
           variant="green"
         />
-
         <StatCard
           label="TOTAL QUERIES"
-          value={formatNumber(telemetry?.dns.totalQueries || 0)}
-          subValue={`${telemetry?.dns.avgLatencyMs || 12}ms AVG`}
-          icon={<Radio />}
+          value={ready ? formatNumber(telemetry!.dns.totalQueries) : dash}
+          subValue={ready && telemetry!.dns.avgLatencyMs > 0 ? `${telemetry!.dns.avgLatencyMs}ms avg` : undefined}
+          icon={<Radio className="w-4 h-4" />}
           variant="cyan"
         />
-
         <StatCard
           label="BLOCKED RATE"
-          value={`${telemetry?.dns.blockRate || 0}%`}
-          subValue={`${formatNumber(telemetry?.dns.blockedQueries || 0)} DROPPED`}
-          icon={<ShieldX />}
+          value={ready ? `${telemetry!.dns.blockRate}%` : dash}
+          subValue={ready ? `${formatNumber(telemetry!.dns.blockedQueries)} dropped` : undefined}
+          progress={telemetry?.dns.blockRate}
+          icon={<ShieldX className="w-4 h-4" />}
           variant="danger"
         />
 
-        {/* Master Killswitch Button Card */}
-        <div className="bg-cyber-card/90 rounded-lg p-3 border border-slate-800 flex flex-col justify-between">
+        {/* Master killswitch */}
+        <div data-tone="red" className="cp-panel col-span-2 md:col-span-1 p-3.5 flex flex-col justify-between gap-2 min-w-0">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-mono tracking-widest text-slate-400">
-              KILLSWITCH
-            </span>
-            <AlertOctagon className={`w-4 h-4 ${isKillswitchActive ? 'text-cyber-danger animate-ping' : 'text-slate-600'}`} />
+            <span className="cp-label">KILLSWITCH</span>
+            <AlertOctagon className={`w-4 h-4 ${isKillswitchActive ? 'text-cyber-red animate-led' : 'text-cyber-dim'}`} aria-hidden />
           </div>
-
-          <div className="my-1">
-            <TacticalButton
-              variant="danger"
-              size="sm"
-              active={isKillswitchActive}
-              className="w-full text-[11px] py-2"
-              onClick={toggleKillswitch}
-            >
-              {isKillswitchActive ? 'KILLSWITCH ACTIVE' : 'ENGAGE KILLSWITCH'}
-            </TacticalButton>
-          </div>
-          <span className="text-[9px] font-mono text-slate-500 text-center">
-            Zero-leak fail-safe
-          </span>
+          <button
+            type="button"
+            onClick={onKillswitch}
+            disabled={busy || loading || !ready}
+            aria-pressed={isKillswitchActive}
+            className="cp-btn w-full"
+            data-tone="red"
+            data-variant={isKillswitchActive || armed ? 'solid' : undefined}
+          >
+            <Power className="w-3.5 h-3.5" aria-hidden />
+            {isKillswitchActive ? 'Active — release' : armed ? 'Tap again to confirm' : 'Engage'}
+          </button>
+          <span className="text-[10px] text-cyber-mu text-center">Drops all DNS · double-tap to engage</span>
         </div>
       </div>
     </div>

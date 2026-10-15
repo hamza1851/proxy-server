@@ -1,537 +1,418 @@
 import React, { useState } from 'react';
-import {
-  Sliders,
-  Search,
-  Plus,
-  Edit2,
-  Trash2,
-  Copy,
-  Check,
-  Eye,
-  EyeOff,
-  Lock,
-  ShieldAlert,
-  X
-} from 'lucide-react';
+import { Sliders, Search, Plus, Edit2, Trash2, Copy, Check, Eye, EyeOff, Lock, ShieldAlert } from 'lucide-react';
 import { useDashboard } from '../../context/DashboardContext.js';
-import { TacticalButton } from '../common/TacticalButton.js';
+import { Panel } from '../common/Panel.js';
+import { Modal } from '../common/Modal.js';
+import { useToast } from '../common/Toast.js';
 import { SystemConfigItem } from '../../types/index.js';
+import { copyText, cn } from '../../lib/utils.js';
 
-type CategoryFilter = 'ALL' | 'Network' | 'WireGuard' | 'DNS' | 'Security' | 'System' | 'General';
+type Category = SystemConfigItem['category'];
+type CategoryFilter = 'ALL' | Category;
 
-export const ConfigMatrix: React.FC = () => {
-  const { systemConfigs, saveConfig, deleteConfig, playBeep } = useDashboard();
+const CATEGORIES: Category[] = ['Network', 'WireGuard', 'DNS', 'Security', 'System', 'General'];
+const FILTERS: CategoryFilter[] = ['ALL', ...CATEGORIES];
+const KEY_RE = /^[A-Z][A-Z0-9_]{1,63}$/;
+const MASK = '••••••••••••';
 
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
-  const [searchTerm, setSearchTerm] = useState<string>('');
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({});
+/* ------------------------------------------------------------------ */
+/* Add / Edit directive modal                                           */
+/* ------------------------------------------------------------------ */
+interface DirectiveModalProps {
+  mode: 'add' | 'edit';
+  item: SystemConfigItem | null;
+  existingKeys: string[];
+  onClose: () => void;
+}
 
-  // Edit Modal State
-  const [editingItem, setEditingItem] = useState<SystemConfigItem | null>(null);
-  const [editValue, setEditValue] = useState<string>('');
-  const [editCategory, setEditCategory] = useState<SystemConfigItem['category']>('General');
-  const [editDescription, setEditDescription] = useState<string>('');
+const DirectiveModal: React.FC<DirectiveModalProps> = ({ mode, item, existingKeys, onClose }) => {
+  const { saveConfig } = useDashboard();
+  const [key, setKey] = useState(item?.key ?? '');
+  const [value, setValue] = useState(item?.value ?? '');
+  const [category, setCategory] = useState<Category>(item?.category ?? 'General');
+  const [description, setDescription] = useState(item?.description ?? '');
+  const [isSecret, setIsSecret] = useState(Boolean(item?.isSecret));
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  // Add Modal State
-  const [isAddOpen, setIsAddOpen] = useState<boolean>(false);
-  const [newKey, setNewKey] = useState<string>('');
-  const [newValue, setNewValue] = useState<string>('');
-  const [newCategory, setNewCategory] = useState<SystemConfigItem['category']>('General');
-  const [newDescription, setNewDescription] = useState<string>('');
-  const [newIsSecret, setNewIsSecret] = useState<boolean>(false);
-  const [addError, setAddError] = useState<string | null>(null);
+  const isEdit = mode === 'edit';
+  const locked = Boolean(item?.isSystem);
 
-  const categories: CategoryFilter[] = ['ALL', 'Network', 'WireGuard', 'DNS', 'Security', 'System', 'General'];
-
-  const filteredConfigs = systemConfigs.filter((item) => {
-    if (categoryFilter !== 'ALL' && item.category !== categoryFilter) {
-      return false;
-    }
-    if (searchTerm) {
-      const q = searchTerm.toLowerCase();
-      const matchKey = item.key.toLowerCase().includes(q);
-      const matchDesc = item.description?.toLowerCase().includes(q);
-      const matchVal = item.value?.toLowerCase().includes(q);
-      return matchKey || matchDesc || matchVal;
-    }
-    return true;
-  });
-
-  const handleCopy = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    playBeep(900, 0.04);
-    setTimeout(() => setCopiedKey(null), 2000);
-  };
-
-  const toggleReveal = (key: string) => {
-    setRevealedSecrets((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const openEditModal = (item: SystemConfigItem) => {
-    playBeep(850, 0.04);
-    setEditingItem(item);
-    setEditValue(item.value);
-    setEditCategory(item.category);
-    setEditDescription(item.description);
-  };
-
-  const handleSaveEdit = async (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingItem) return;
+    setError(null);
 
-    await saveConfig({
-      key: editingItem.key,
-      value: editValue,
-      category: editCategory,
-      description: editDescription,
-      isSecret: editingItem.isSecret
-    });
-
-    setEditingItem(null);
-  };
-
-  const handleCreateNew = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAddError(null);
-    const key = newKey.trim().toUpperCase();
-
-    if (!key) {
-      setAddError('Directives Key is required');
-      return;
+    const cleanKey = (isEdit ? item!.key : key.trim().toUpperCase());
+    if (!isEdit) {
+      if (!KEY_RE.test(cleanKey)) {
+        setError('Key must be UPPER_SNAKE_CASE (letters, digits, underscores; starts with a letter).');
+        return;
+      }
+      if (existingKeys.includes(cleanKey)) {
+        setError(`${cleanKey} already exists — edit the existing directive instead.`);
+        return;
+      }
     }
 
+    setSaving(true);
     try {
       await saveConfig({
-        key,
-        value: newValue,
-        category: newCategory,
-        description: newDescription || 'Operator custom directive',
-        isSecret: newIsSecret
+        key: cleanKey,
+        value,
+        category,
+        description: description.trim() || item?.description || 'Operator custom directive',
+        isSecret
       });
-
-      setIsAddOpen(false);
-      setNewKey('');
-      setNewValue('');
-      setNewDescription('');
-      setNewIsSecret(false);
-    } catch (err: any) {
-      setAddError(err?.message || 'Failed to save configuration');
-    }
-  };
-
-  const handleDelete = async (key: string) => {
-    if (window.confirm(`Confirm deletion of directive [${key}]?`)) {
-      await deleteConfig(key);
+      onClose(); // saveConfig throws on failure, so we only get here on success
+    } catch {
+      // error toast already shown by context; keep the dialog open so nothing is lost
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <div className="bg-cyber-card/90 rounded-lg p-5 border border-cyber-border/80 space-y-4">
-      {/* Top Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-800 pb-4">
-        <div>
-          <div className="flex items-center space-x-2">
-            <Sliders className="w-5 h-5 text-cyber-cyan animate-pulse" />
-            <h2 className="font-hud font-bold text-sm tracking-wider text-white">
-              SYSTEM CONFIG MATRIX // RUNTIME DIRECTIVES
-            </h2>
+    <Modal
+      open
+      onClose={onClose}
+      locked={saving}
+      title={isEdit ? `Modify directive // ${item!.key}` : 'New runtime directive'}
+      icon={isEdit ? <Edit2 className="w-4 h-4" aria-hidden /> : <Plus className="w-4 h-4" aria-hidden />}
+      footer={
+        <>
+          <button type="button" className="cp-btn" data-tone="ghost" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+          <button type="submit" form="directive-form" className="cp-btn" data-tone="cyan" data-variant="solid" disabled={saving}>
+            {saving ? 'Saving…' : isEdit ? 'Apply directive' : 'Commit directive'}
+          </button>
+        </>
+      }
+    >
+      <form id="directive-form" onSubmit={submit} className="space-y-4" noValidate>
+        {error && (
+          <div role="alert" className="p-2.5 bg-cyber-red/10 border border-cyber-red/50 rounded-sm text-cyber-red flex items-start gap-2 text-[11px]">
+            <ShieldAlert className="w-4 h-4 flex-none mt-px" aria-hidden /> <span>{error}</span>
           </div>
-          <p className="text-xs font-mono text-slate-400 mt-0.5">
-            Dynamic directives persisted in MongoDB and environment. Powers client endpoints, WireGuard profiles, and core network filtering.
-          </p>
+        )}
+
+        {isEdit ? (
+          <div>
+            <span className="cp-label block mb-1.5">What it does</span>
+            <div className="p-2.5 rounded-sm bg-black/30 border border-cyber-line text-cyber-ink/90 text-[11px] leading-relaxed">{item!.description || '—'}</div>
+          </div>
+        ) : (
+          <div>
+            <label htmlFor="dir-key" className="cp-label block mb-1.5">
+              Directive key
+            </label>
+            <input
+              id="dir-key"
+              data-autofocus
+              className="cp-input uppercase"
+              placeholder="SECONDARY_DNS_SERVER"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              autoCapitalize="characters"
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={Boolean(error)}
+            />
+          </div>
+        )}
+
+        <div>
+          <label htmlFor="dir-value" className="cp-label block mb-1.5">
+            Value
+          </label>
+          <input
+            id="dir-value"
+            data-autofocus={isEdit ? true : undefined}
+            className="cp-input"
+            type={isSecret ? 'password' : 'text'}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder="Enter configuration value…"
+            autoComplete="off"
+            spellCheck={false}
+          />
         </div>
 
-        <TacticalButton
-          size="sm"
-          variant="cyan"
+        <div>
+          <label htmlFor="dir-cat" className="cp-label block mb-1.5">
+            Category
+          </label>
+          <select id="dir-cat" className="cp-input" value={category} onChange={(e) => setCategory(e.target.value as Category)}>
+            {CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {!locked && (
+          <div>
+            <label htmlFor="dir-desc" className="cp-label block mb-1.5">
+              Explanation
+            </label>
+            <textarea id="dir-desc" rows={2} className="cp-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What this configures, impact, syntax…" />
+          </div>
+        )}
+
+        {!isEdit && (
+          <label className="flex items-center gap-3 min-h-10 cursor-pointer text-[11px] text-cyber-mu">
+            <input type="checkbox" checked={isSecret} onChange={(e) => setIsSecret(e.target.checked)} className="w-4 h-4 accent-[#3dffa2]" />
+            <Lock className="w-3 h-3 text-cyber-green" aria-hidden /> Sensitive — mask the value in the table
+          </label>
+        )}
+      </form>
+    </Modal>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+/* Delete confirmation                                                  */
+/* ------------------------------------------------------------------ */
+const DeleteModal: React.FC<{ directiveKey: string; onClose: () => void }> = ({ directiveKey, onClose }) => {
+  const { deleteConfig } = useDashboard();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      locked={busy}
+      tone="red"
+      title="Delete directive"
+      icon={<Trash2 className="w-4 h-4" aria-hidden />}
+      footer={
+        <>
+          <button type="button" className="cp-btn" data-tone="ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="cp-btn"
+            data-tone="red"
+            data-variant="solid"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              await deleteConfig(directiveKey);
+              setBusy(false);
+              onClose();
+            }}
+          >
+            {busy ? 'Deleting…' : 'Delete'}
+          </button>
+        </>
+      }
+    >
+      <p className="text-xs text-cyber-ink/90">
+        Permanently remove <span className="text-cyber-red font-bold break-all">{directiveKey}</span>? Anything reading it will fall back to its default.
+      </p>
+    </Modal>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+/* Main                                                                  */
+/* ------------------------------------------------------------------ */
+export const ConfigMatrix: React.FC = () => {
+  const { systemConfigs, playBeep } = useDashboard();
+  const toast = useToast();
+
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const [editing, setEditing] = useState<SystemConfigItem | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  const q = searchTerm.trim().toLowerCase();
+  // never search inside secret values – otherwise typing narrows the list and leaks them
+  const filtered = systemConfigs.filter((item) => {
+    if (categoryFilter !== 'ALL' && item.category !== categoryFilter) return false;
+    if (!q) return true;
+    return item.key.toLowerCase().includes(q) || Boolean(item.description?.toLowerCase().includes(q)) || (!item.isSecret && Boolean(item.value?.toLowerCase().includes(q)));
+  });
+
+  const handleCopy = async (text: string, key: string) => {
+    const ok = await copyText(text);
+    if (ok) {
+      setCopiedKey(key);
+      playBeep(900, 0.04);
+      window.setTimeout(() => setCopiedKey((k) => (k === key ? null : k)), 2000);
+    } else {
+      toast.error('Copy failed — select the value and copy manually.');
+    }
+  };
+
+  const valueCell = (item: SystemConfigItem) => {
+    const show = !item.isSecret || revealed[item.key];
+    return (
+      <div className="flex items-center gap-1 min-w-0">
+        <span className="truncate text-cyber-ink bg-black/30 px-2 py-1 rounded-sm border border-cyber-line flex-1 min-w-0">
+          {item.value ? (show ? item.value : MASK) : <span className="text-cyber-dim italic">[UNCONFIGURED]</span>}
+        </span>
+        {item.isSecret && (
+          <button
+            type="button"
+            onClick={() => setRevealed((p) => ({ ...p, [item.key]: !p[item.key] }))}
+            className="p-2 -m-0.5 text-cyber-mu hover:text-white"
+            aria-label={`${revealed[item.key] ? 'Hide' : 'Reveal'} ${item.key}`}
+            aria-pressed={Boolean(revealed[item.key])}
+          >
+            {revealed[item.key] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+          </button>
+        )}
+        {item.value && (
+          <button type="button" onClick={() => handleCopy(item.value, item.key)} className="p-2 -m-0.5 text-cyber-mu hover:text-cyber-green" aria-label={`Copy ${item.key}`}>
+            {copiedKey === item.key ? <Check className="w-3.5 h-3.5 text-cyber-green" /> : <Copy className="w-3.5 h-3.5" />}
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const actions = (item: SystemConfigItem) => (
+    <div className="flex items-center justify-end gap-1.5">
+      <button
+        type="button"
+        className="cp-btn"
+        data-tone="ghost"
+        data-size="sm"
+        onClick={() => {
+          playBeep(850, 0.04);
+          setEditing(item);
+        }}
+        aria-label={`Edit ${item.key}`}
+      >
+        <Edit2 className="w-3 h-3" aria-hidden /> Edit
+      </button>
+      {!item.isSystem && (
+        <button type="button" className="cp-btn" data-tone="red" data-size="sm" onClick={() => setDeleting(item.key)} aria-label={`Delete ${item.key}`}>
+          <Trash2 className="w-3 h-3" aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <Panel
+      title="SYSTEM CONFIG MATRIX"
+      icon={<Sliders className="w-4 h-4" />}
+      tone="cyan"
+      actions={
+        <button
+          type="button"
+          className="cp-btn"
+          data-tone="cyan"
           onClick={() => {
             playBeep(900, 0.05);
-            setIsAddOpen(true);
+            setAdding(true);
           }}
         >
-          <Plus className="w-4 h-4 mr-1.5" />
-          ADD DIRECTIVE
-        </TacticalButton>
-      </div>
+          <Plus className="w-4 h-4" aria-hidden /> Add directive
+        </button>
+      }
+      bodyClassName="space-y-4"
+    >
+      <p className="text-xs text-cyber-mu -mt-1">Runtime directives persisted in MongoDB. They drive client endpoints, WireGuard profiles and core filtering.</p>
 
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-        {/* Category Pills */}
-        <div className="flex flex-wrap gap-1.5 w-full sm:w-auto">
-          {categories.map((cat) => (
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div role="tablist" aria-label="Category filter" className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1 lg:flex-wrap lg:overflow-visible">
+          {FILTERS.map((cat) => (
             <button
               key={cat}
+              type="button"
+              role="tab"
+              aria-selected={categoryFilter === cat}
               onClick={() => {
                 playBeep(800, 0.03);
                 setCategoryFilter(cat);
               }}
-              className={`text-[10px] font-mono px-2.5 py-1 rounded border transition-all ${
-                categoryFilter === cat
-                  ? 'bg-cyber-cyan/20 border-cyber-cyan text-cyber-cyan font-bold shadow-[0_0_8px_rgba(0,243,255,0.3)]'
-                  : 'bg-black/40 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
-              }`}
+              className={cn(
+                'flex-none text-[10px] font-hud font-bold tracking-[0.12em] px-3 min-h-9 rounded-sm border transition-all',
+                categoryFilter === cat ? 'bg-cyber-cyan/15 border-cyber-cyan text-cyber-cyan shadow-[0_0_10px_rgba(77,225,255,0.25)]' : 'bg-black/30 border-cyber-line text-cyber-mu hover:text-white hover:border-cyber-border'
+              )}
             >
               {cat.toUpperCase()}
             </button>
           ))}
         </div>
 
-        {/* Search */}
-        <div className="relative w-full sm:w-64">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
-          <input
-            type="text"
-            placeholder="Search key, desc, value..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full bg-black/50 border border-slate-700 pl-8 pr-3 py-1.5 rounded text-xs font-mono text-cyber-cyan outline-none focus:border-cyber-cyan placeholder:text-slate-600 transition-colors"
-          />
+        <div className="relative w-full lg:w-72">
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-cyber-mu pointer-events-none" aria-hidden />
+          <input type="search" placeholder="Search key, description, value…" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="cp-input !pl-9" aria-label="Search directives" />
         </div>
       </div>
 
-      {/* Configuration Table */}
-      <div className="overflow-x-auto rounded border border-slate-800/80">
-        <table className="w-full text-left text-xs font-mono">
-          <thead>
-            <tr className="bg-black/60 border-b border-slate-800 text-slate-400 uppercase tracking-wider text-[10px]">
-              <th className="py-2.5 px-3">Directive Key</th>
-              <th className="py-2.5 px-3">Category</th>
-              <th className="py-2.5 px-3">Configured Value</th>
-              <th className="py-2.5 px-3">Operational Explanation</th>
-              <th className="py-2.5 px-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/60">
-            {filteredConfigs.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="text-center py-8 text-slate-500 font-mono">
-                  No configuration directives matching search or category.
-                </td>
-              </tr>
-            ) : (
-              filteredConfigs.map((item) => {
-                const isSecret = Boolean(item.isSecret);
-                const isRevealed = Boolean(revealedSecrets[item.key]);
-                const displayVal = item.value
-                  ? (isSecret && !isRevealed ? '••••••••••••' : item.value)
-                  : <span className="text-slate-600 italic">[UNCONFIGURED]</span>;
-
-                return (
-                  <tr
-                    key={item.key}
-                    className="hover:bg-slate-800/30 transition-colors"
-                  >
-                    {/* Key */}
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <div className="flex items-center space-x-1.5">
-                        <span className="font-hud font-bold text-cyber-cyan tracking-wider">
-                          {item.key}
+      {filtered.length === 0 ? (
+        <p className="text-center py-10 text-cyber-mu text-xs">No configuration directives matching search or category.</p>
+      ) : (
+        <>
+          <div className="hidden md:block overflow-x-auto border border-cyber-line rounded-sm">
+            <table className="cp-table">
+              <thead>
+                <tr>
+                  <th>Directive</th>
+                  <th>Category</th>
+                  <th>Value</th>
+                  <th>Explanation</th>
+                  <th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((item) => (
+                  <tr key={item.key}>
+                    <td className="whitespace-nowrap">
+                      <span className="font-hud font-bold text-cyber-cyan tracking-wider">{item.key}</span>
+                      {item.isSystem && (
+                        <span className="cp-tag ml-2" title="Core system directive">
+                          Core
                         </span>
-                        {item.isSystem && (
-                          <span className="text-[9px] px-1 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700" title="Core System Directive">
-                            CORE
-                          </span>
-                        )}
-                      </div>
+                      )}
                     </td>
-
-                    {/* Category */}
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <span className="inline-block text-[10px] px-2 py-0.5 rounded bg-black/60 border border-slate-700 text-slate-300">
+                    <td className="whitespace-nowrap">
+                      <span className="cp-tag" data-tone="cyan">
                         {item.category}
                       </span>
                     </td>
-
-                    {/* Value */}
-                    <td className="py-3 px-3 font-mono">
-                      <div className="flex items-center space-x-2 max-w-xs sm:max-w-sm">
-                        <span className="truncate text-slate-200 bg-black/40 px-2 py-1 rounded border border-slate-800/90 flex-1">
-                          {displayVal}
-                        </span>
-
-                        {isSecret && (
-                          <button
-                            type="button"
-                            onClick={() => toggleReveal(item.key)}
-                            className="text-slate-400 hover:text-white transition-colors"
-                            title={isRevealed ? 'Mask' : 'Reveal'}
-                          >
-                            {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                          </button>
-                        )}
-
-                        {item.value && (
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(item.value, item.key)}
-                            className="text-slate-400 hover:text-cyber-green transition-colors"
-                            title="Copy Value"
-                          >
-                            {copiedKey === item.key ? (
-                              <Check className="w-3.5 h-3.5 text-cyber-green" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* Explanation */}
-                    <td className="py-3 px-3 text-slate-300 text-[11px] leading-relaxed max-w-md">
-                      {item.description || 'No documentation provided.'}
-                    </td>
-
-                    {/* Actions */}
-                    <td className="py-3 px-3 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end space-x-1.5">
-                        <TacticalButton
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openEditModal(item)}
-                          title="Edit Directive"
-                        >
-                          <Edit2 className="w-3 h-3 mr-1" />
-                          EDIT
-                        </TacticalButton>
-
-                        {!item.isSystem && (
-                          <TacticalButton
-                            size="sm"
-                            variant="danger"
-                            onClick={() => handleDelete(item.key)}
-                            title="Delete Custom Directive"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </TacticalButton>
-                        )}
-                      </div>
-                    </td>
+                    <td className="max-w-[300px]">{valueCell(item)}</td>
+                    <td className="text-cyber-mu text-[11px] leading-relaxed max-w-md">{item.description || 'No documentation provided.'}</td>
+                    <td className="whitespace-nowrap">{actions(item)}</td>
                   </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* EDIT MODAL */}
-      {editingItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="relative w-full max-w-lg bg-cyber-bg border border-cyber-cyan/50 rounded-xl p-5 shadow-[0_0_35px_rgba(0,243,255,0.3)] font-mono text-xs">
-            <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
-              <div className="flex items-center space-x-2 text-cyber-cyan font-hud font-bold text-sm tracking-wider">
-                <Edit2 className="w-4 h-4" />
-                <span>MODIFY DIRECTIVE // [{editingItem.key}]</span>
-              </div>
-              <button
-                onClick={() => setEditingItem(null)}
-                className="text-slate-500 hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEdit} className="space-y-4">
-              <div>
-                <label className="block text-[10px] uppercase text-slate-400 mb-1">
-                  Operational Directive Description
-                </label>
-                <div className="p-2.5 rounded bg-black/60 border border-slate-800 text-slate-300 text-[11px] leading-relaxed">
-                  {editingItem.description}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[10px] uppercase text-slate-400 mb-1">
-                  Configured Directive Value
-                </label>
-                <input
-                  type={editingItem.isSecret ? 'password' : 'text'}
-                  value={editValue}
-                  onChange={(e) => setEditValue(e.target.value)}
-                  placeholder="Enter configuration value..."
-                  className="w-full bg-black/50 border border-slate-700 focus:border-cyber-cyan text-cyber-cyan px-3 py-2 rounded text-xs outline-none font-mono"
-                  autoFocus
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] uppercase text-slate-400 mb-1">
-                  Category
-                </label>
-                <select
-                  value={editCategory}
-                  onChange={(e) => setEditCategory(e.target.value as any)}
-                  className="w-full bg-black/50 border border-slate-700 text-slate-200 px-3 py-2 rounded text-xs outline-none font-mono"
-                >
-                  <option value="Network">Network</option>
-                  <option value="WireGuard">WireGuard</option>
-                  <option value="DNS">DNS</option>
-                  <option value="Security">Security</option>
-                  <option value="System">System</option>
-                  <option value="General">General</option>
-                </select>
-              </div>
-
-              {!editingItem.isSystem && (
-                <div>
-                  <label className="block text-[10px] uppercase text-slate-400 mb-1">
-                    Custom Operational Explanation
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={editDescription}
-                    onChange={(e) => setEditDescription(e.target.value)}
-                    className="w-full bg-black/50 border border-slate-700 text-slate-200 px-3 py-2 rounded text-xs outline-none font-mono"
-                  />
-                </div>
-              )}
-
-              <div className="flex justify-end space-x-2 pt-2 border-t border-slate-800">
-                <TacticalButton
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setEditingItem(null)}
-                >
-                  CANCEL
-                </TacticalButton>
-                <TacticalButton
-                  type="submit"
-                  size="sm"
-                  variant="cyan"
-                >
-                  APPLY DIRECTIVE
-                </TacticalButton>
-              </div>
-            </form>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </div>
+
+          <ul className="md:hidden space-y-2.5">
+            {filtered.map((item) => (
+              <li key={item.key} className="p-3 rounded-sm border border-cyber-line bg-cyber-card/50 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-hud font-bold text-cyber-cyan tracking-wider text-[13px] break-all">{item.key}</span>
+                  <span className="flex gap-1 flex-none">
+                    {item.isSystem && <span className="cp-tag">Core</span>}
+                    <span className="cp-tag" data-tone="cyan">
+                      {item.category}
+                    </span>
+                  </span>
+                </div>
+                {valueCell(item)}
+                <p className="text-[11px] text-cyber-mu leading-relaxed">{item.description || 'No documentation provided.'}</p>
+                {actions(item)}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
-      {/* ADD DIRECTIVE MODAL */}
-      {isAddOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="relative w-full max-w-lg bg-cyber-bg border border-cyber-cyan/50 rounded-xl p-5 shadow-[0_0_35px_rgba(0,243,255,0.3)] font-mono text-xs">
-            <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
-              <div className="flex items-center space-x-2 text-cyber-cyan font-hud font-bold text-sm tracking-wider">
-                <Plus className="w-4 h-4" />
-                <span>NEW RUNTIME DIRECTIVE</span>
-              </div>
-              <button
-                onClick={() => setIsAddOpen(false)}
-                className="text-slate-500 hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {addError && (
-              <div className="mb-3 p-2.5 bg-cyber-danger/20 border border-cyber-danger rounded text-cyber-danger flex items-center space-x-2 text-[11px]">
-                <ShieldAlert className="w-4 h-4 flex-shrink-0" />
-                <span>{addError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleCreateNew} className="space-y-3">
-              <div>
-                <label className="block text-[10px] uppercase text-slate-400 mb-1">
-                  Directive Key (Uppercase Identifier)
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. SECONDARY_DNS_SERVER, CDN_FALLBACK_URL..."
-                  value={newKey}
-                  onChange={(e) => setNewKey(e.target.value)}
-                  className="w-full bg-black/50 border border-slate-700 focus:border-cyber-cyan text-cyber-cyan px-3 py-2 rounded text-xs outline-none font-mono"
-                  autoFocus
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] uppercase text-slate-400 mb-1">
-                  Directive Value
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. 1.1.1.1, https://endpoint.internal..."
-                  value={newValue}
-                  onChange={(e) => setNewValue(e.target.value)}
-                  className="w-full bg-black/50 border border-slate-700 focus:border-cyber-cyan text-slate-200 px-3 py-2 rounded text-xs outline-none font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] uppercase text-slate-400 mb-1">
-                  Category
-                </label>
-                <select
-                  value={newCategory}
-                  onChange={(e) => setNewCategory(e.target.value as any)}
-                  className="w-full bg-black/50 border border-slate-700 text-slate-200 px-3 py-2 rounded text-xs outline-none font-mono"
-                >
-                  <option value="Network">Network</option>
-                  <option value="WireGuard">WireGuard</option>
-                  <option value="DNS">DNS</option>
-                  <option value="Security">Security</option>
-                  <option value="System">System</option>
-                  <option value="General">General</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] uppercase text-slate-400 mb-1">
-                  Operational Explanation / Documentation
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Explain what this configuration directs, its impact, and syntax requirements..."
-                  value={newDescription}
-                  onChange={(e) => setNewDescription(e.target.value)}
-                  className="w-full bg-black/50 border border-slate-700 text-slate-200 px-3 py-2 rounded text-xs outline-none font-mono"
-                />
-              </div>
-
-              <div className="flex items-center space-x-2 pt-1">
-                <input
-                  type="checkbox"
-                  id="secret-checkbox"
-                  checked={newIsSecret}
-                  onChange={(e) => setNewIsSecret(e.target.checked)}
-                  className="rounded bg-black border-slate-700 text-cyber-cyan focus:ring-0 cursor-pointer"
-                />
-                <label htmlFor="secret-checkbox" className="text-[11px] text-slate-400 cursor-pointer flex items-center">
-                  <Lock className="w-3 h-3 mr-1 text-cyber-green" />
-                  Sensitive Directive (Mask value in table view)
-                </label>
-              </div>
-
-              <div className="flex justify-end space-x-2 pt-2 border-t border-slate-800">
-                <TacticalButton
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setIsAddOpen(false)}
-                >
-                  CANCEL
-                </TacticalButton>
-                <TacticalButton
-                  type="submit"
-                  size="sm"
-                  variant="cyan"
-                >
-                  COMMIT DIRECTIVE
-                </TacticalButton>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
+      {adding && <DirectiveModal mode="add" item={null} existingKeys={systemConfigs.map((c) => c.key)} onClose={() => setAdding(false)} />}
+      {editing && <DirectiveModal mode="edit" item={editing} existingKeys={[]} onClose={() => setEditing(null)} />}
+      {deleting && <DeleteModal directiveKey={deleting} onClose={() => setDeleting(null)} />}
+    </Panel>
   );
 };

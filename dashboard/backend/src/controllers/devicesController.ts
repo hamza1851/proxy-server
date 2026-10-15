@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { DeviceService } from '../services/deviceService.js';
+import { AdGuardService } from '../services/adguardService.js';
 
 export class DevicesController {
   public static async getAll(_req: Request, res: Response): Promise<void> {
@@ -85,28 +86,37 @@ export class DevicesController {
         return;
       }
 
-      const mockStats = {
+      // Real numbers from AdGuard's query log for this client's IP over the last 24h.
+      const sample = await AdGuardService.getQueryLogSample(2000);
+      const base = {
         deviceId: device.id,
         deviceName: device.name,
         bypassed: device.bypassed,
-        curfewActive: device.curfew?.active || false,
-        totalRequests24h: 3420,
-        blockedRequests24h: 890,
-        topQueried: [
-          { domain: 'api.apple.com', count: 820 },
-          { domain: 'google.com', count: 410 },
-          { domain: 'github.com', count: 320 },
-          { domain: 'reddit.com', count: 190 },
-          { domain: 'spotify.com', count: 140 }
-        ],
-        topBlocked: [
-          { domain: 'telemetry.tiktok.com', count: 420 },
-          { domain: 'graph.instagram.com', count: 280 },
-          { domain: 'doubleclick.net', count: 190 }
-        ]
+        curfewActive: device.curfew?.active || false
       };
 
-      res.json(mockStats);
+      if (!sample) {
+        // AdGuard unreachable: say so instead of inventing traffic
+        res.json({ ...base, totalRequests24h: 0, blockedRequests24h: 0, topQueried: [], topBlocked: [], dataSource: 'demo' });
+        return;
+      }
+
+      const since = Date.now() - 24 * 60 * 60 * 1000;
+      const mine = sample.filter((q) => q.clientIp === device.ip && new Date(q.time).getTime() >= since);
+      const tally = (rows: typeof mine) => {
+        const m = new Map<string, number>();
+        for (const r of rows) m.set(r.question, (m.get(r.question) || 0) + 1);
+        return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([domain, count]) => ({ domain, count }));
+      };
+
+      res.json({
+        ...base,
+        totalRequests24h: mine.length,
+        blockedRequests24h: mine.filter((q) => q.status === 'blocked').length,
+        topQueried: tally(mine),
+        topBlocked: tally(mine.filter((q) => q.status === 'blocked')),
+        dataSource: 'live'
+      });
     } catch {
       res.status(500).json({ error: 'Failed to fetch monitoring' });
     }

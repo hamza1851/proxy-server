@@ -1,67 +1,50 @@
 import React from 'react';
 import { cn } from '../../lib/utils.js';
 
+type Tone = 'green' | 'cyan' | 'danger' | 'amber' | 'purple';
+
 interface StatCardProps {
   label: string;
   value: string | number;
   subValue?: string;
   icon?: React.ReactNode;
   trend?: 'up' | 'down' | 'neutral';
-  variant?: 'green' | 'cyan' | 'danger' | 'purple';
+  variant?: Tone;
+  /** 0-100, renders a bar under the value */
+  progress?: number;
   className?: string;
 }
 
-export const StatCard: React.FC<StatCardProps> = ({
-  label,
-  value,
-  subValue,
-  icon,
-  variant = 'cyan',
-  className
-}) => {
-  const borderColors = {
-    green: 'border-cyber-green/30 hover:border-cyber-green/70 group-hover:shadow-[0_0_15px_rgba(0,255,136,0.25)]',
-    cyan: 'border-cyber-cyan/30 hover:border-cyber-cyan/70 group-hover:shadow-[0_0_15px_rgba(0,243,255,0.25)]',
-    danger: 'border-cyber-danger/30 hover:border-cyber-danger/70 group-hover:shadow-[0_0_15px_rgba(255,0,85,0.25)]',
-    purple: 'border-cyber-purple/30 hover:border-cyber-purple/70 group-hover:shadow-[0_0_15px_rgba(157,0,255,0.25)]'
-  }[variant];
+const TEXT: Record<Tone, string> = {
+  green: 'text-cyber-green',
+  cyan: 'text-cyber-cyan',
+  danger: 'text-cyber-red',
+  amber: 'text-cyber-amber',
+  purple: 'text-cyber-amber' // legacy alias – the purple accent was retired
+};
+const BAR: Record<Tone, string> = {
+  green: '#3dffa2',
+  cyan: '#4de1ff',
+  danger: '#ff4a68',
+  amber: '#ffb53d',
+  purple: '#ffb53d'
+};
 
-  const textColors = {
-    green: 'text-cyber-green',
-    cyan: 'text-cyber-cyan',
-    danger: 'text-cyber-danger',
-    purple: 'text-cyber-purple'
-  }[variant];
-
+export const StatCard: React.FC<StatCardProps> = ({ label, value, subValue, icon, variant = 'cyan', progress, className }) => {
+  const tone = variant === 'danger' ? 'red' : variant === 'purple' ? 'amber' : variant === 'green' ? undefined : variant;
   return (
-    <div
-      className={cn(
-        'group relative bg-cyber-card/90 backdrop-blur-md rounded-lg p-4 border transition-all duration-300',
-        borderColors,
-        className
+    <div data-tone={tone} className={cn('cp-panel p-4 min-w-0 overflow-hidden transition-shadow hover:shadow-glow-cyan/10', className)}>
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <span className="cp-label truncate">{label}</span>
+        {icon && <span className={cn('opacity-80 flex-none', TEXT[variant])} aria-hidden>{icon}</span>}
+      </div>
+      <div className={cn('font-hud font-bold tracking-tight tabular text-xl sm:text-2xl leading-tight break-words', TEXT[variant])}>{value}</div>
+      {subValue && <div className="text-[11px] text-cyber-mu truncate mt-0.5">{subValue}</div>}
+      {typeof progress === 'number' && (
+        <div className="cp-bar mt-3" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+          <span style={{ width: `${Math.min(100, Math.max(0, progress))}%`, ['--bar' as string]: BAR[variant] }} />
+        </div>
       )}
-    >
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-[11px] font-mono tracking-widest uppercase text-slate-400">
-          {label}
-        </span>
-        {icon && <span className={cn('text-lg opacity-80', textColors)}>{icon}</span>}
-      </div>
-
-      <div className="flex items-baseline space-x-2">
-        <span className={cn('text-2xl font-hud font-bold tracking-tight', textColors)}>
-          {value}
-        </span>
-        {subValue && (
-          <span className="text-xs font-mono text-slate-400 truncate">
-            {subValue}
-          </span>
-        )}
-      </div>
-
-      {/* Decorative cyber corner tick */}
-      <div className="absolute top-0 right-0 w-2 h-2 border-t-2 border-r-2 border-slate-600 opacity-60" />
-      <div className="absolute bottom-0 left-0 w-2 h-2 border-b-2 border-l-2 border-slate-600 opacity-60" />
     </div>
   );
 };

@@ -3,6 +3,7 @@ import { config } from '../config/index.js';
 import { Device, CustomSplashConfig } from '../types/index.js';
 import { DeviceModel } from '../db/models/Device.js';
 import { isDbConnected } from '../db/connection.js';
+import { RuleSyncService } from './ruleSyncService.js';
 
 export class DeviceService {
   public static getAllFromLocal(): Device[] {
@@ -126,7 +127,9 @@ export class DeviceService {
   }
 
   public static async toggleBypass(id: string, bypassed: boolean): Promise<Device | null> {
-    return this.update(id, { bypassed });
+    const updated = await this.update(id, { bypassed });
+    RuleSyncService.syncSoon();
+    return updated;
   }
 
   public static async freezeDevice(id: string, durationMinutes: number): Promise<Device | null> {
@@ -136,12 +139,14 @@ export class DeviceService {
     const device = await this.getById(id);
     if (!device) return null;
 
-    return this.update(id, {
+    const updated = await this.update(id, {
       curfew: {
         ...device.curfew,
         manualFreezeUntil: freezeUntil
       }
     });
+    RuleSyncService.syncSoon();
+    return updated;
   }
 
   public static async updateSplashConfig(id: string, splash: CustomSplashConfig): Promise<Device | null> {

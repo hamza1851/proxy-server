@@ -30,7 +30,7 @@ export function authMiddleware(req: AuthRequest, res: Response, next: NextFuncti
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : authHeader;
 
   try {
-    const decoded = jwt.verify(token, config.jwtSecret) as { username: string; role: string };
+    const decoded = jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] }) as { username: string; role: string };
     req.user = decoded;
     next();
   } catch (err) {
