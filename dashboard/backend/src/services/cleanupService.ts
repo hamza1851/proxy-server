@@ -78,65 +78,7 @@ export class CleanupService {
     return 90; // Default 3 months
   }
 
-  /**
-   * Seeds realistic sample historical logs if DB / local store is empty,
-   * simulating records spanning today up to 120 days ago (past the 90-day threshold).
-   */
-  public static async ensureSeedData(): Promise<void> {
-    const devices = await DeviceService.getAll();
-    const count = isDbConnected() ? await QueryLogModel.countDocuments() : this.readLocalLogs().length;
-
-    if (count > 0) return;
-
-    const sampleDomains = [
-      { q: 'api.apple.com', s: 'allowed', r: 'DNS-over-HTTPS' },
-      { q: 'telemetry.tiktok.com', s: 'blocked', r: 'Blocked by Rule' },
-      { q: 'graph.instagram.com', s: 'blocked', r: 'Blocked by Rule' },
-      { q: 'github.com', s: 'allowed', r: 'Upstream Cloudflare' },
-      { q: 'doubleclick.net', s: 'blocked', r: 'AdGuard Adware Filter' },
-      { q: 'reddit.com', s: 'allowed', r: 'Encrypted DoH' },
-      { q: 'metrics.analytics.com', s: 'blocked', r: 'Tracker Shield' }
-    ];
-
-    const records: any[] = [];
-    // Generate dates: today, 10 days ago, 35 days ago, 75 days ago, 95 days ago (older than 3 months), 115 days ago
-    const dayOffsets = [0, 2, 5, 12, 25, 45, 60, 80, 95, 105, 120];
-
-    devices.forEach((dev) => {
-      dayOffsets.forEach((offset, idx) => {
-        const logDate = new Date(Date.now() - offset * 86400000 - (idx * 3600000));
-        const sample = sampleDomains[idx % sampleDomains.length];
-        records.push({
-          id: `log-${dev.id}-${offset}-${idx}`,
-          time: logDate.toISOString(),
-          clientIp: dev.ip,
-          clientName: dev.name,
-          question: sample.q,
-          status: sample.s,
-          reason: sample.r,
-          elapsedMs: 0.015,
-          createdAt: logDate,
-          updatedAt: logDate
-        });
-      });
-    });
-
-    if (isDbConnected()) {
-      try {
-        await QueryLogModel.insertMany(records);
-        console.log(`[CleanupService] Seeded ${records.length} sample monitoring logs in MongoDB.`);
-      } catch (err) {
-        console.warn('[CleanupService] MongoDB seed insert failed, saving locally:', err);
-        this.writeLocalLogs(records);
-      }
-    } else {
-      this.writeLocalLogs(records);
-      console.log(`[CleanupService] Seeded ${records.length} sample monitoring logs locally.`);
-    }
-  }
-
   public static async getStorageStats(): Promise<MonitoringStorageStats> {
-    await this.ensureSeedData();
     const retentionDays = await this.getRetentionDays();
     const cutoffDate = new Date(Date.now() - retentionDays * 86400000);
     const devices = await DeviceService.getAll();

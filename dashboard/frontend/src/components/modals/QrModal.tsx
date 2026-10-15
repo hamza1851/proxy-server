@@ -20,7 +20,7 @@ export const QrModal: React.FC = () => {
 
   const wireguardConfig = `[Interface]
 PrivateKey = <DEVICE_PRIVATE_KEY>
-Address = ${selectedDevice?.ip || '10.8.0.2'}/24
+Address = ${selectedDevice?.ip || '<ASSIGNED_IP>'}/24
 DNS = ${wgDns}
 
 [Peer]
@@ -142,7 +142,7 @@ PersistentKeepalive = 25`;
           <span className="flex items-center gap-1.5">
             <Shield className="w-3 h-3 text-cyber-green" aria-hidden /> WireGuard · ChaCha20-Poly1305
           </span>
-          <span className="text-cyber-cyan">Assigned IP: {selectedDevice?.ip || '10.8.0.2'}</span>
+          <span className="text-cyber-cyan">Assigned IP: {selectedDevice?.ip || '—'}</span>
         </div>
       </div>
     </Modal>

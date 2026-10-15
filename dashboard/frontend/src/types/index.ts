@@ -56,8 +56,8 @@ export interface TelemetryData {
   activeDevicesCount: number;
   totalDevicesCount: number;
   timestamp: string;
-  /** 'demo' means AdGuard is unreachable and the numbers are simulated placeholders. */
-  dataSource?: 'live' | 'demo';
+  /** 'offline' means AdGuard is unreachable; numbers are zero/empty, never simulated. */
+  dataSource?: 'live' | 'offline';
 }
 
 export interface QueryLogEntry {
@@ -85,7 +85,7 @@ export interface DeviceMonitoringStats {
   blockedRequests24h: number;
   topQueried: DeviceDomainCount[];
   topBlocked: DeviceDomainCount[];
-  dataSource?: 'live' | 'demo';
+  dataSource?: 'live' | 'offline';
 }
 
 export type TabType = 'global' | 'devices' | 'splash' | 'configs';

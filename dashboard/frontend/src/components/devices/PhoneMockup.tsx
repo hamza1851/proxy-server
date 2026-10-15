@@ -44,7 +44,7 @@ export const PhoneMockup: React.FC<PhoneMockupProps> = ({ splash: draft }) => {
               <p className="text-[11px] text-cyber-mu leading-relaxed break-words">{splash.message || 'Access denied by network policy.'}</p>
               <div className="pt-3 border-t border-cyber-line text-[9px] text-cyber-dim flex justify-between gap-2">
                 <span className="truncate">DEV: {selectedDevice?.name || 'PHONE'}</span>
-                <span className="flex-none">IP: {selectedDevice?.ip || '10.8.0.2'}</span>
+                <span className="flex-none">IP: {selectedDevice?.ip || '—'}</span>
               </div>
             </div>
           )}

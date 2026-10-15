@@ -87,6 +87,9 @@ services:
       - ADGUARD_PASS=${ADGUARD_PASS:-ProxyMaster2025!}
       # true = push custom domains, per-device domains and curfews into AdGuard's custom rules
       - ENFORCE_RULES=${ENFORCE_RULES:-false}
+    volumes:
+      # wg-easy client list = the panel's real device list
+      - ./wireguard-data:/etc/wireguard:ro
     networks:
       proxy_net:
         ipv4_address: 10.2.0.50

@@ -97,7 +97,7 @@ export class DevicesController {
 
       if (!sample) {
         // AdGuard unreachable: say so instead of inventing traffic
-        res.json({ ...base, totalRequests24h: 0, blockedRequests24h: 0, topQueried: [], topBlocked: [], dataSource: 'demo' });
+        res.json({ ...base, totalRequests24h: 0, blockedRequests24h: 0, topQueried: [], topBlocked: [], dataSource: 'offline' });
         return;
       }
 

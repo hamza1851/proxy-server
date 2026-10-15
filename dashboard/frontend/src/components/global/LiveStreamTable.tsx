@@ -63,7 +63,7 @@ export const LiveStreamTable: React.FC = () => {
       icon={<Activity className="w-4 h-4 animate-led" />}
       actions={
         <>
-          {telemetry?.dataSource === 'demo' && <span className="cp-tag" data-tone="amber">Demo data</span>}
+          {telemetry?.dataSource === 'offline' && <span className="cp-tag" data-tone="amber">AdGuard offline</span>}
           <span className="hidden sm:inline text-[11px] text-cyber-mu tabular">{filtered.length} / {queries.length} rows</span>
         </>
       }

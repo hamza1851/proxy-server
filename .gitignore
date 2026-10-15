@@ -26,3 +26,6 @@ dist/
 **/dist/
 .vite/
 npm-debug.log*
+
+# Runtime data (devices/logs/configs are created at runtime, never committed)
+dashboard/backend/data/*.json

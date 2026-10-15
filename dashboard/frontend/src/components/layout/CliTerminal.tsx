@@ -70,7 +70,7 @@ export const CliTerminal: React.FC<CliTerminalProps> = ({ isOpen, onClose }) => 
         out.push(
           `  killswitch : ${telemetry?.emergencyKillswitch ? 'ENGAGED' : 'standby'}`,
           `  global blocks (${blockedServices.length}): ${blockedServices.join(', ') || 'none'}`,
-          `  data source: ${telemetry?.dataSource === 'demo' ? 'DEMO (AdGuard offline)' : 'live'}`
+          `  data source: ${telemetry?.dataSource === 'offline' ? 'OFFLINE (AdGuard unreachable)' : 'live'}`
         );
         break;
 

@@ -4,8 +4,38 @@ import { Device, CustomSplashConfig } from '../types/index.js';
 import { DeviceModel } from '../db/models/Device.js';
 import { isDbConnected } from '../db/connection.js';
 import { RuleSyncService } from './ruleSyncService.js';
+import { AdGuardService } from './adguardService.js';
+
+interface WgPeer { id: string; name: string; ip: string; enabled: boolean }
+
+let activeCache: { at: number; ips: Set<string> } = { at: 0, ips: new Set() };
 
 export class DeviceService {
+  /** Real device list: WireGuard peers from wg-easy's wg0.json (mounted read-only). */
+  private static readWireGuardPeers(): WgPeer[] {
+    try {
+      const raw = JSON.parse(fs.readFileSync(config.wgConfigPath, 'utf-8'));
+      return Object.values<any>(raw.clients || {}).map((c) => ({
+        id: String(c.id),
+        name: String(c.name || c.id),
+        ip: String(c.address || ''),
+        enabled: c.enabled !== false
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  /** IPs that made a DNS query in the last 5 min (from AdGuard's real query log), cached 10s. */
+  private static async getActiveIps(): Promise<Set<string>> {
+    if (Date.now() - activeCache.at < 10_000) return activeCache.ips;
+    const sample = await AdGuardService.getQueryLogSample(500);
+    const since = Date.now() - 5 * 60 * 1000;
+    const ips = new Set((sample || []).filter((q) => new Date(q.time).getTime() >= since).map((q) => q.clientIp));
+    activeCache = { at: Date.now(), ips };
+    return ips;
+  }
+
   public static getAllFromLocal(): Device[] {
     try {
       if (!fs.existsSync(config.dataPath)) {
@@ -35,7 +65,7 @@ export class DeviceService {
     return {
       id: String(raw.id || `dev_${Date.now()}`),
       name: String(raw.name || 'Unnamed Client'),
-      ip: String(raw.ip || '10.8.0.2'),
+      ip: String(raw.ip || ''),
       mac: String(raw.mac || ''),
       os: String(raw.os || (raw.name?.toLowerCase().includes('phone') ? 'ios' : 'device')),
       status: raw.status === 'offline' ? 'offline' : 'online',
@@ -59,20 +89,29 @@ export class DeviceService {
     };
   }
 
-  public static async getAll(): Promise<Device[]> {
-    let devices: Device[] = [];
-
+  /** Stored per-device settings (rules, splash, curfew) keyed by id. */
+  private static async getStored(): Promise<Device[]> {
     if (isDbConnected()) {
       try {
-        const docs = await DeviceModel.find().lean();
-        devices = docs.map(this.normalizeDevice);
+        return (await DeviceModel.find().lean()).map(this.normalizeDevice);
       } catch (err) {
         console.warn('[DeviceService] Error querying MongoDB, falling back to local file:', err);
-        devices = this.getAllFromLocal();
       }
-    } else {
-      devices = this.getAllFromLocal();
     }
+    return this.getAllFromLocal();
+  }
+
+  public static async getAll(): Promise<Device[]> {
+    const [stored, active] = await Promise.all([this.getStored(), this.getActiveIps()]);
+    const peers = this.readWireGuardPeers();
+    // WireGuard is the source of truth for which devices exist; stored docs only add settings.
+    // With no wg0.json available, fall back to whatever the operator has stored.
+    const devices: Device[] = peers.length
+      ? peers.map((p) => this.normalizeDevice({ ...(stored.find((d) => d.id === p.id) || {}), id: p.id, name: p.name, ip: p.ip }))
+      : stored;
+    devices.forEach((d) => {
+      d.status = active.has(d.ip) ? 'online' : 'offline';
+    });
 
     const now = new Date();
     const currentHour = now.getHours();
@@ -118,8 +157,13 @@ export class DeviceService {
     }
 
     const localDevices = this.getAllFromLocal();
-    const index = localDevices.findIndex((d) => d.id === id);
-    if (index === -1) return null;
+    let index = localDevices.findIndex((d) => d.id === id);
+    if (index === -1) {
+      const peer = this.readWireGuardPeers().find((p) => p.id === id);
+      if (!peer) return null;
+      localDevices.push(this.normalizeDevice({ id: peer.id, name: peer.name, ip: peer.ip }));
+      index = localDevices.length - 1;
+    }
 
     localDevices[index] = { ...localDevices[index], ...updates };
     this.writeLocalStore(localDevices);
