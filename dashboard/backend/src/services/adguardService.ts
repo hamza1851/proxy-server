@@ -26,7 +26,7 @@ export class AdGuardService {
   public static async ensureSetup(): Promise<void> {
     if (Date.now() - this.lastSetupTry < 15_000) return;
     this.lastSetupTry = Date.now();
-    const setupBase = config.adguardHost.replace(/:\d+$/, '') + ':3000';
+    const setupBase = config.adguardSetupUrl || config.adguardHost.replace(/:\d+$/, '') + (/localhost|127\.0\.0\.1/.test(config.adguardHost) ? ':3001' : ':3000');
     try {
       const probe = await fetch(`${setupBase}/control/install/get_addresses`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (!probe.ok) return; // wizard not served -> already configured
@@ -170,6 +170,51 @@ export class AdGuardService {
   public static async setUserRules(rules: string[]): Promise<boolean> {
     try {
       const res = await this.call('/control/filtering/set_rules', { method: 'POST', body: JSON.stringify({ rules }) });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Persistent AdGuard clients (name + ids). Null when unreachable. */
+  public static async getClients(): Promise<any[] | null> {
+    try {
+      const res = await this.call('/control/clients');
+      if (!res.ok) return null;
+      const data: any = await res.json();
+      return Array.isArray(data.clients) ? data.clients : [];
+    } catch {
+      return null;
+    }
+  }
+
+  public static async upsertClient(client: Record<string, unknown>, existingName?: string): Promise<boolean> {
+    try {
+      const res = existingName
+        ? await this.call('/control/clients/update', { method: 'POST', body: JSON.stringify({ name: existingName, data: client }) })
+        : await this.call('/control/clients/add', { method: 'POST', body: JSON.stringify(client) });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** How AdGuard answers blocked queries: 'custom_ip' + our IP = visitors land on the block page. */
+  public static async getBlockingMode(): Promise<{ mode: string; ipv4: string } | null> {
+    try {
+      const res = await this.call('/control/dns_info');
+      if (!res.ok) return null;
+      const d: any = await res.json();
+      return { mode: d.blocking_mode, ipv4: d.blocking_ipv4 || '' };
+    } catch {
+      return null;
+    }
+  }
+
+  public static async setBlockingMode(mode: 'default' | 'custom_ip', ipv4 = ''): Promise<boolean> {
+    try {
+      const body = mode === 'custom_ip' ? { blocking_mode: mode, blocking_ipv4: ipv4, blocking_ipv6: '::' } : { blocking_mode: mode };
+      const res = await this.call('/control/dns_config', { method: 'POST', body: JSON.stringify(body) });
       return res.ok;
     } catch {
       return false;

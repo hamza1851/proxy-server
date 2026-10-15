@@ -76,6 +76,14 @@ else
     echo "[✓] .env file already exists."
 fi
 
+# 3b. wg-easy needs a bcrypt hash of its password (it refuses a plain PASSWORD)
+if ! grep -q '^WG_ADMIN_PASSWORD_HASH=' .env; then
+    echo "[+] Generating wg-easy password hash..."
+    set -a; source .env; set +a
+    HASH_LINE=$(docker run --rm ghcr.io/wg-easy/wg-easy:14 wgpw "$WG_ADMIN_PASSWORD" | grep PASSWORD_HASH | sed "s/^PASSWORD_HASH=/WG_ADMIN_PASSWORD_HASH=/")
+    echo "$HASH_LINE" >> .env
+fi
+
 # 4. Handle port 53 conflict with systemd-resolved (Common on Ubuntu/Debian)
 if sudo lsof -i :53 2>/dev/null | grep -q "systemd-resolve"; then
     echo "[!] Port 53 is occupied by systemd-resolved on host OS."

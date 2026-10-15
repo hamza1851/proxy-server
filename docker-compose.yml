@@ -3,6 +3,14 @@ services:
     image: adguard/adguardhome:latest
     container_name: adguardhome
     restart: unless-stopped
+    # Needs NET_ADMIN to route replies to WireGuard clients (10.8.0.0/24) via wg-easy. Because wg-easy no longer
+    # NATs traffic to this network, AdGuard sees each phone's real 10.8.0.x address (per-device rules need that).
+    cap_add:
+      - NET_ADMIN
+    entrypoint:
+      - /bin/sh
+      - -c
+      - ip route replace 10.8.0.0/24 via 10.2.0.200; exec /opt/adguardhome/AdGuardHome --no-check-update -c /opt/adguardhome/conf/AdGuardHome.yaml -w /opt/adguardhome/work
     volumes:
       - ./adguard-work:/opt/adguardhome/work
       - ./adguard-conf:/opt/adguardhome/conf
@@ -18,12 +26,12 @@ services:
       - "53:53/udp"
 
   wg-easy:
-    image: ghcr.io/wg-easy/wg-easy:latest
+    image: ghcr.io/wg-easy/wg-easy:14
     container_name: wg-easy
     restart: unless-stopped
     environment:
-      # Admin password for wg-easy web UI (used to add phone and generate QR code)
-      - PASSWORD=${WG_ADMIN_PASSWORD}
+      # bcrypt hash of the wg-easy web UI password (setup.sh generates it from WG_ADMIN_PASSWORD; wg-easy refuses a plain PASSWORD)
+      - PASSWORD_HASH=${WG_ADMIN_PASSWORD_HASH}
       # Your VPS Public IP or Domain Name
       - WG_HOST=${VPS_PUBLIC_IP}
       # WireGuard Port
@@ -35,6 +43,10 @@ services:
       - WG_ALLOWED_IPS=0.0.0.0/0, ::/0
       # Keepalive for mobile battery & persistent connection
       - WG_PERSISTENT_KEEPALIVE=25
+      # wg-easy's default rules plus: do NOT masquerade traffic to the proxy network, so AdGuard and the
+      # panel see each device's real WireGuard IP instead of wg-easy's.
+      - WG_POST_UP=iptables -t nat -I POSTROUTING 1 -s 10.8.0.0/24 -d 10.2.0.0/24 -j RETURN; iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o eth0 -j MASQUERADE; iptables -A INPUT -p udp -m udp --dport 51820 -j ACCEPT; iptables -A FORWARD -i wg0 -j ACCEPT; iptables -A FORWARD -o wg0 -j ACCEPT;
+      - WG_POST_DOWN=iptables -t nat -D POSTROUTING -s 10.8.0.0/24 -d 10.2.0.0/24 -j RETURN; iptables -t nat -D POSTROUTING -s 10.8.0.0/24 -o eth0 -j MASQUERADE; iptables -D INPUT -p udp -m udp --dport 51820 -j ACCEPT; iptables -D FORWARD -i wg0 -j ACCEPT; iptables -D FORWARD -o wg0 -j ACCEPT;
     volumes:
       - ./wireguard-data:/etc/wireguard
     networks:
@@ -85,8 +97,11 @@ services:
       # Credentials you chose in the AdGuard Home setup wizard (the panel uses them to read stats / write rules)
       - ADGUARD_USER=${ADGUARD_USER:-admin}
       - ADGUARD_PASS=${ADGUARD_PASS:-ProxyMaster2025!}
-      # true = push custom domains, per-device domains and curfews into AdGuard's custom rules
-      - ENFORCE_RULES=${ENFORCE_RULES:-false}
+      # true (default) = push devices, custom domains, curfews and block-page mode into AdGuard; false = read-only
+      - ENFORCE_RULES=${ENFORCE_RULES:-true}
+    cap_add:
+      - NET_ADMIN
+    command: ["sh", "-c", "ip route replace 10.8.0.0/24 via 10.2.0.200; exec node dist/server.js"]
     volumes:
       # wg-easy client list = the panel's real device list
       - ./wireguard-data:/etc/wireguard:ro

@@ -1,5 +1,9 @@
 import { Request, Response } from 'express';
 import { ConfigService } from '../services/configService.js';
+import { AdGuardService } from '../services/adguardService.js';
+import { DeviceService } from '../services/deviceService.js';
+import { RuleSyncService, enforcementEnabled } from '../services/ruleSyncService.js';
+import { isDbConnected } from '../db/connection.js';
 
 export class ConfigController {
   public static async getAll(_req: Request, res: Response): Promise<void> {
@@ -16,6 +20,21 @@ export class ConfigController {
       console.error('[ConfigController] Error getting configs:', err);
       res.status(500).json({ error: 'Failed to retrieve system configurations' });
     }
+  }
+
+  /** Live health of every integration the panel depends on – drives the checklist in the Config tab. */
+  public static async getStatus(_req: Request, res: Response): Promise<void> {
+    const stats = await AdGuardService.getStats();
+    const mode = await AdGuardService.getBlockingMode();
+    const rt = await ConfigService.getRuntimeConfig();
+    res.json({
+      adguard: { ok: stats.live, issue: stats.live ? null : AdGuardService.issue },
+      wireguard: { ok: DeviceService.peerCount() > 0, peers: DeviceService.peerCount() },
+      database: { ok: isDbConnected() },
+      vpsIp: { ok: Boolean(rt.vpsIp), value: rt.vpsIp },
+      enforcement: { ok: enforcementEnabled() },
+      blockPage: { ok: mode?.mode === 'custom_ip', mode: mode?.mode ?? null, ip: mode?.ipv4 ?? null }
+    });
   }
 
   public static async getRuntime(_req: Request, res: Response): Promise<void> {
@@ -44,6 +63,7 @@ export class ConfigController {
       );
 
       const runtime = await ConfigService.getRuntimeConfig();
+      RuleSyncService.syncSoon();
 
       res.json({
         success: true,

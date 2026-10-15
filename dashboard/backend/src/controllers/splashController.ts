@@ -73,10 +73,10 @@ export class SplashController {
       const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
       const clientIp = (fwd || req.socket.remoteAddress || '').replace('::ffff:', '');
       const devices = await DeviceService.getAll();
-      const matchedDevice = devices.find((d) => d.ip === clientIp) || devices[0];
+      const matchedDevice = devices.find((d) => d.ip === clientIp);
       const splash: CustomSplashConfig = { ...DEFAULT_SPLASH, ...(matchedDevice?.customSplash || {}) };
 
-      const rawDomain = typeof req.query.domain === 'string' ? req.query.domain : 'restricted-node.local';
+      const rawDomain = typeof req.query.domain === 'string' ? req.query.domain : req.hostname || 'restricted-node.local';
       const targetDomain = rawDomain.slice(0, 253);
       const image = safeImageUrl(splash.imageUrl);
 

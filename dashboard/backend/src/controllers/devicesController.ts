@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { DeviceService } from '../services/deviceService.js';
 import { AdGuardService } from '../services/adguardService.js';
+import { RuleSyncService } from '../services/ruleSyncService.js';
 
 export class DevicesController {
   public static async getAll(_req: Request, res: Response): Promise<void> {
@@ -35,6 +36,41 @@ export class DevicesController {
       res.json(updated);
     } catch {
       res.status(500).json({ error: 'Failed to update device' });
+    }
+  }
+
+  public static async getWireGuardConfig(req: Request, res: Response): Promise<void> {
+    try {
+      const conf = await DeviceService.buildWireGuardConfig(req.params.id);
+      if (!conf) {
+        res.status(404).json({ error: 'No WireGuard peer with this id found in wg-easy (is ./wireguard-data mounted?)' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ config: conf });
+    } catch (err) {
+      res.status(409).json({ error: err instanceof Error ? err.message : 'Cannot build config' });
+    }
+  }
+
+  public static async setCurfew(req: Request, res: Response): Promise<void> {
+    const { enabled, startHour, endHour } = req.body || {};
+    const hourOk = (h: unknown) => Number.isInteger(h) && (h as number) >= 0 && (h as number) <= 23;
+    if (typeof enabled !== 'boolean' || !hourOk(startHour) || !hourOk(endHour) || startHour === endHour) {
+      res.status(400).json({ error: 'enabled (boolean) and different startHour/endHour (0-23) are required' });
+      return;
+    }
+    try {
+      const device = await DeviceService.getById(req.params.id);
+      if (!device) {
+        res.status(404).json({ error: 'Device not found' });
+        return;
+      }
+      const updated = await DeviceService.update(device.id, { curfew: { ...device.curfew, enabled, startHour, endHour } });
+      RuleSyncService.syncSoon();
+      res.json({ success: true, device: updated, message: enabled ? `Curfew ${startHour}:00–${endHour}:00 set for ${device.name}` : `Scheduled curfew disabled for ${device.name}` });
+    } catch {
+      res.status(500).json({ error: 'Failed to set curfew' });
     }
   }
 

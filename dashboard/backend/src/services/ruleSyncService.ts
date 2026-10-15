@@ -2,13 +2,14 @@ import { AdGuardService } from './adguardService.js';
 import { DeviceService } from './deviceService.js';
 import { GlobalRuleModel } from '../db/models/GlobalRule.js';
 import { isDbConnected } from '../db/connection.js';
+import { ConfigService } from './configService.js';
 
 /**
  * Everything this panel writes into AdGuard's "custom filtering rules" lives between two marker lines.
  * Rules the operator typed by hand outside the markers are never touched.
  *
  *  - Killswitch  → `/.*\/` (documented AdGuard "block everything" regex rule)
- *  - Opt-in (ENFORCE_RULES=true): global custom domains, per-device custom domains and active curfews.
+ *  - Enforcement (on unless ENFORCE_RULES=false): global custom domains, per-device custom domains and active curfews.
  *    Per-device rules use `$client=<ip>`, so AdGuard must actually see the device's WireGuard IP.
  */
 const BEGIN = '! >>> CYBERPROXY MANAGED BLOCK (generated – edit in the panel, not here)';
@@ -19,7 +20,8 @@ const KS_RULE = '/.*/';
 const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/;
 const IP_RE = /^(\d{1,3}\.){3}\d{1,3}$/;
 
-export const enforcementEnabled = (): boolean => String(process.env.ENFORCE_RULES || '').toLowerCase() === 'true';
+// on by default; set ENFORCE_RULES=false to make the panel read-only towards AdGuard
+export const enforcementEnabled = (): boolean => String(process.env.ENFORCE_RULES || 'true').toLowerCase() !== 'false';
 
 const stripManaged = (rules: string[]): { outside: string[]; managed: string[] } => {
   const outside: string[] = [];
@@ -93,13 +95,55 @@ export class RuleSyncService {
     return serial(() => this.write(active));
   }
 
-  /** Re-render the managed block, preserving the current killswitch state. No-op unless ENFORCE_RULES=true. */
+  /**
+   * Mirror every device into AdGuard as a persistent client so per-device service blocks and bypass really apply:
+   *  - bypassed  → filtering fully off for that client
+   *  - otherwise → global service blocks ∪ the device's own service blocks
+   * Clients are matched by IP, so a rename in wg-easy updates the existing client instead of duplicating it.
+   */
+  private static async syncClients(): Promise<void> {
+    const [existing, devices, { data: globalServices, live }] = await Promise.all([
+      AdGuardService.getClients(),
+      DeviceService.getAll(),
+      AdGuardService.getBlockedServices()
+    ]);
+    if (!existing || !live) return;
+    for (const d of devices) {
+      if (!IP_RE.test(d.ip)) continue;
+      const current = existing.find((c) => Array.isArray(c.ids) && c.ids.includes(d.ip));
+      const desired = d.bypassed
+        ? { use_global_settings: false, filtering_enabled: false, parental_enabled: false, safebrowsing_enabled: false, use_global_blocked_services: false, blocked_services: [] as string[] }
+        : { use_global_settings: true, use_global_blocked_services: false, blocked_services: [...new Set([...globalServices, ...d.blockedServices])].sort() };
+      const same = current && current.name === d.name && JSON.stringify([...(current.blocked_services || [])].sort()) === JSON.stringify(desired.blocked_services) &&
+        Boolean(current.filtering_enabled) === !d.bypassed && Boolean(current.use_global_settings) === desired.use_global_settings;
+      if (same) continue;
+      const body = { ...(current || { filtering_enabled: true, parental_enabled: false, safebrowsing_enabled: false, safesearch_enabled: false, tags: [], upstreams: [] }), name: d.name, ids: [d.ip], ...desired, filtering_enabled: !d.bypassed };
+      if (!(await AdGuardService.upsertClient(body, current?.name))) console.warn(`[RuleSync] AdGuard rejected client update for ${d.name}`);
+    }
+  }
+
+  /** Point AdGuard's "blocked" answer at the panel so the custom block screen is what users actually see. */
+  private static async syncBlockPage(): Promise<void> {
+    const enabled = (await ConfigService.getValue('BLOCK_PAGE_ENABLED', 'true')).toLowerCase() !== 'false';
+    const ip = await ConfigService.getValue('BLOCK_PAGE_IP', '10.2.0.50');
+    const cur = await AdGuardService.getBlockingMode();
+    if (!cur) return;
+    if (enabled && IP_RE.test(ip)) {
+      if (cur.mode !== 'custom_ip' || cur.ipv4 !== ip) await AdGuardService.setBlockingMode('custom_ip', ip);
+    } else if (cur.mode === 'custom_ip') {
+      await AdGuardService.setBlockingMode('default');
+    }
+  }
+
+  /** Re-render the managed block, clients and block-page mode. No-op when ENFORCE_RULES=false. */
   public static sync(): Promise<void> {
     if (!enforcementEnabled()) return Promise.resolve();
     return serial(async () => {
       const state = await this.getKillswitchState();
       if (state === null) throw new Error('AdGuard Home is unreachable');
       await this.write(state);
+      await this.syncClients();
+      await this.syncBlockPage();
     });
   }
 
@@ -111,7 +155,7 @@ export class RuleSyncService {
   /** Curfew windows open/close with the clock, so re-sync every minute. */
   public static startScheduler(): void {
     if (!enforcementEnabled()) return;
-    console.log('[RuleSync] ENFORCE_RULES=true – pushing device/global rules to AdGuard every 60s and on change.');
+    console.log('[RuleSync] Enforcement on – pushing devices, rules and block-page mode to AdGuard every 60s and on change.');
     this.syncSoon();
     setInterval(() => this.syncSoon(), 60 * 1000).unref();
   }
