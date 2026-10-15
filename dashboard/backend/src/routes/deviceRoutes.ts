@@ -5,6 +5,8 @@ import { SplashController } from '../controllers/splashController.js';
 const router = Router();
 
 router.get('/devices', DevicesController.getAll);
+router.post('/devices', DevicesController.create);
+router.delete('/devices/:id', DevicesController.remove);
 router.get('/devices/:id', DevicesController.getById);
 router.put('/devices/:id', DevicesController.update);
 router.post('/devices/:id/bypass', DevicesController.toggleBypass);

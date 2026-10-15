@@ -5,6 +5,7 @@ import { Panel } from '../common/Panel.js';
 import { Modal } from '../common/Modal.js';
 import { useToast } from '../common/Toast.js';
 import { SystemConfigItem, IntegrationStatus } from '../../types/index.js';
+import { PasswordPanel } from './PasswordPanel.js';
 import { ApiClient } from '../../services/apiClient.js';
 import { copyText, cn } from '../../lib/utils.js';
 
@@ -269,7 +270,19 @@ const IntegrationChecklist: React.FC = () => {
       title: 'WireGuard devices',
       detail: st.wireguard.ok ? `${st.wireguard.peers} device(s) found` : 'No devices found',
       guide:
-        'Devices come from wg-easy. Open http://<server-ip>:51821, log in with WG_ADMIN_PASSWORD from .env, click "+ New Client" and give it a name (e.g. "Sam\'s phone"). It appears here within seconds. Then use the QR button on the device to onboard the phone.'
+        'Go to Device Ops → "Add device" and give it a name. There is no limit on devices. Then open the QR button in the header to onboard the phone with the WireGuard app. (Devices live in wg-easy; this panel creates them through its API.)'
+    },
+    {
+      ok: st.wgAdmin.ok,
+      title: 'Device management',
+      detail: st.wgAdmin.ok ? 'Panel can add / remove devices' : 'WG_ADMIN_PASSWORD missing',
+      guide: 'Put the plain password you chose for wg-easy in .env as WG_ADMIN_PASSWORD (its bcrypt hash goes in WG_ADMIN_PASSWORD_HASH – setup.sh does both) and restart: docker compose up -d god-panel.'
+    },
+    {
+      ok: st.https.ok,
+      title: 'HTTPS (encrypted panel traffic)',
+      detail: st.https.ok ? 'This session is encrypted (TLS)' : 'This session is NOT encrypted',
+      guide: 'Open the panel through https://<your-domain-or-ip> (Caddy, port 443). Best: set PANEL_DOMAIN to a domain pointing at the server and PANEL_TLS to your e-mail for a free trusted Let\'s Encrypt certificate. With only an IP, Caddy uses a self-signed certificate: import caddy-data/caddy/pki/authorities/local/root.crt into your device/browser once, otherwise a man-in-the-middle could swap the certificate when you click through the warning.'
     },
     {
       ok: st.vpsIp.ok,
@@ -407,6 +420,7 @@ export const ConfigMatrix: React.FC = () => {
     >
       <p className="text-xs text-cyber-mu -mt-1">Every setting below is read by the proxy. Expand a row's guide for where to get the value.</p>
 
+      <PasswordPanel />
       <IntegrationChecklist />
 
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">

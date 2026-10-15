@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { DeviceService } from '../services/deviceService.js';
 import { AdGuardService } from '../services/adguardService.js';
+import { WgEasyService } from '../services/wgEasyService.js';
 import { RuleSyncService } from '../services/ruleSyncService.js';
 
 export class DevicesController {
@@ -36,6 +37,37 @@ export class DevicesController {
       res.json(updated);
     } catch {
       res.status(500).json({ error: 'Failed to update device' });
+    }
+  }
+
+  public static async create(req: Request, res: Response): Promise<void> {
+    const name = String(req.body?.name ?? '').trim();
+    if (!/^[\w .'’-]{1,40}$/u.test(name)) {
+      res.status(400).json({ error: 'Name must be 1–40 characters (letters, digits, space, . _ - \')' });
+      return;
+    }
+    try {
+      const id = await WgEasyService.createClient(name);
+      RuleSyncService.syncSoon();
+      res.status(201).json({ success: true, id, message: `Device "${name}" created` });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Could not create device' });
+    }
+  }
+
+  public static async remove(req: Request, res: Response): Promise<void> {
+    try {
+      const device = await DeviceService.getById(req.params.id);
+      if (!device) {
+        res.status(404).json({ error: 'Device not found' });
+        return;
+      }
+      await WgEasyService.deleteClient(device.id);
+      await DeviceService.deleteStored(device.id);
+      RuleSyncService.syncSoon();
+      res.json({ success: true, message: `Device "${device.name}" removed` });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Could not remove device' });
     }
   }
 

@@ -8,6 +8,9 @@ wireguard-data/
 adguard-work/
 adguard-conf/
 
+# Caddy certificates / local CA
+caddy-data/
+
 # MongoDB data directory
 mongodb-data/
 

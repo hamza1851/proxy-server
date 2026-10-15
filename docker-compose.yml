@@ -18,12 +18,11 @@ services:
       proxy_net:
         ipv4_address: 10.2.0.100
     ports:
-      # AdGuard Initial Setup Wizard (Port 3000) & Admin Dashboard (Port 80/8080)
-      - "3000:3000/tcp"
-      - "8080:80/tcp"
-      # DNS ports (accessible from localhost and Wireguard network)
-      - "53:53/tcp"
-      - "53:53/udp"
+      # Admin UIs are bound to localhost only (reach them with `ssh -L 8080:localhost:8080 you@server`).
+      # DNS (53) is deliberately NOT published: devices reach AdGuard through the encrypted WireGuard tunnel,
+      # so the server is never an open public resolver.
+      - "127.0.0.1:3000:3000/tcp"
+      - "127.0.0.1:8080:80/tcp"
 
   wg-easy:
     image: ghcr.io/wg-easy/wg-easy:14
@@ -55,8 +54,8 @@ services:
     ports:
       # WireGuard VPN tunnel UDP port
       - "51820:51820/udp"
-      # WireGuard Web UI (QR Code & client management)
-      - "51821:51821/tcp"
+      # wg-easy web UI: localhost only. Devices are added/removed from the panel (served over HTTPS by Caddy).
+      - "127.0.0.1:51821:51821/tcp"
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
@@ -99,6 +98,8 @@ services:
       - ADGUARD_PASS=${ADGUARD_PASS:-ProxyMaster2025!}
       # true (default) = push devices, custom domains, curfews and block-page mode into AdGuard; false = read-only
       - ENFORCE_RULES=${ENFORCE_RULES:-true}
+      # plain wg-easy password: lets the panel add/remove WireGuard devices through wg-easy's API
+      - WG_ADMIN_PASSWORD=${WG_ADMIN_PASSWORD:-}
     cap_add:
       - NET_ADMIN
     command: ["sh", "-c", "ip route replace 10.8.0.0/24 via 10.2.0.200; exec node dist/server.js"]
@@ -108,13 +109,33 @@ services:
     networks:
       proxy_net:
         ipv4_address: 10.2.0.50
-    ports:
-      # God-Level Cyber-Command Control Panel (Hacker Dashboard)
-      - "${DASHBOARD_PORT:-8888}:8000/tcp"
+    # no published ports: the panel is only reachable through the Caddy HTTPS proxy below
     depends_on:
       - adguardhome
       - wg-easy
       - mongodb
+
+  # TLS terminator for the panel: automatic certificates, TLS 1.2/1.3 only, HTTP/2+3.
+  # CPU cost is negligible (AES-NI / ChaCha20, one handshake per session) and certificates renew themselves.
+  caddy:
+    image: caddy:2-alpine
+    container_name: caddy
+    restart: unless-stopped
+    environment:
+      - PANEL_DOMAIN=${PANEL_DOMAIN:-${VPS_PUBLIC_IP}}
+      - PANEL_TLS=${PANEL_TLS:-internal}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-data:/data
+    networks:
+      proxy_net:
+        ipv4_address: 10.2.0.60
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"
+    depends_on:
+      - god-panel
 
 networks:
   proxy_net:

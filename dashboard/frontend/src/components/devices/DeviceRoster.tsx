@@ -1,8 +1,9 @@
-import React from 'react';
-import { Smartphone, Laptop, Tv, ShieldCheck, ShieldAlert, Moon, Users } from 'lucide-react';
+import React, { useState } from 'react';
+import { Plus, Trash2, Smartphone, Laptop, Tv, ShieldCheck, ShieldAlert, Moon, Users } from 'lucide-react';
 import { useDashboard } from '../../context/DashboardContext.js';
 import { StatusBadge } from '../common/StatusBadge.js';
 import { Panel } from '../common/Panel.js';
+import { Modal } from '../common/Modal.js';
 import { Device } from '../../types/index.js';
 import { cn } from '../../lib/utils.js';
 
@@ -19,15 +20,56 @@ export const hasManualFreeze = (d: Device): boolean => {
   return Boolean(until && new Date(until).getTime() > Date.now());
 };
 
+const AddDeviceModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { addDevice } = useDashboard();
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const valid = /^[\w .'’-]{1,40}$/u.test(name.trim());
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      locked={busy}
+      title="Add device"
+      icon={<Plus className="w-4 h-4" aria-hidden />}
+      footer={
+        <>
+          <button type="button" className="cp-btn" data-tone="ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" form="add-device" className="cp-btn" data-tone="cyan" data-variant="solid" disabled={busy || !valid}>{busy ? 'Creating…' : 'Create device'}</button>
+        </>
+      }
+    >
+      <form
+        id="add-device"
+        className="space-y-3 text-xs"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          const ok = await addDevice(name.trim());
+          setBusy(false);
+          if (ok) onClose();
+        }}
+      >
+        <label htmlFor="dev-name" className="cp-label block">Device name</label>
+        <input id="dev-name" data-autofocus className="cp-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Sam's iPhone" maxLength={40} autoComplete="off" />
+        <p className="text-cyber-mu">Creates a WireGuard peer with its own keys. There is no limit on the number of devices. Afterwards open the QR button in the header to onboard it.</p>
+      </form>
+    </Modal>
+  );
+};
+
 export const DeviceRoster: React.FC = () => {
-  const { devices, selectedDevice, selectDevice, toggleDeviceBypass, freezeDevice } = useDashboard();
+  const { devices, selectedDevice, selectDevice, toggleDeviceBypass, freezeDevice, removeDevice } = useDashboard();
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<Device | null>(null);
+  const [busy, setBusy] = useState(false);
 
   return (
-    <Panel title="PROVISIONED CLIENT ROSTER" icon={<Users className="w-4 h-4" />} actions={<span className="cp-tag" data-tone="cyan">{devices.length} targets</span>}>
+    <Panel title="PROVISIONED CLIENT ROSTER" icon={<Users className="w-4 h-4" />} actions={<span className="flex items-center gap-2"><span className="cp-tag" data-tone="cyan">{devices.length} devices</span><button type="button" className="cp-btn" data-tone="cyan" data-size="sm" onClick={() => setAdding(true)}><Plus className="w-3 h-3" aria-hidden /> Add device</button></span>}>
       <p className="text-xs text-cyber-mu mb-3 -mt-1">Select a target to adjust restrictions, curfew freeze or direct carrier bypass.</p>
 
       {devices.length === 0 ? (
-        <p className="text-center py-8 text-cyber-mu text-xs">No devices provisioned yet.</p>
+        <p className="text-center py-8 text-cyber-mu text-xs">No devices yet — click “Add device” to create the first one.</p>
       ) : (
         <ul className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
           {devices.map((device) => {
@@ -95,6 +137,10 @@ export const DeviceRoster: React.FC = () => {
                     )}
                   </button>
 
+                  <button type="button" className="cp-btn col-span-2" data-tone="red" data-size="sm" onClick={() => setRemoving(device)} aria-label={`Remove ${device.name}`}>
+                    <Trash2 className="w-3 h-3" aria-hidden /> Remove device
+                  </button>
+
                   <button
                     type="button"
                     className="cp-btn"
@@ -113,6 +159,41 @@ export const DeviceRoster: React.FC = () => {
             );
           })}
         </ul>
+      )}
+      {adding && <AddDeviceModal onClose={() => setAdding(false)} />}
+      {removing && (
+        <Modal
+          open
+          onClose={() => setRemoving(null)}
+          locked={busy}
+          tone="red"
+          title="Remove device"
+          icon={<Trash2 className="w-4 h-4" aria-hidden />}
+          footer={
+            <>
+              <button type="button" className="cp-btn" data-tone="ghost" onClick={() => setRemoving(null)} disabled={busy}>Cancel</button>
+              <button
+                type="button"
+                className="cp-btn"
+                data-tone="red"
+                data-variant="solid"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  await removeDevice(removing.id);
+                  setBusy(false);
+                  setRemoving(null);
+                }}
+              >
+                {busy ? 'Removing…' : 'Remove'}
+              </button>
+            </>
+          }
+        >
+          <p className="text-xs text-cyber-ink/90">
+            Delete <span className="text-cyber-red font-bold">{removing.name}</span> and revoke its WireGuard keys? The device will lose connectivity immediately.
+          </p>
+        </Modal>
       )}
     </Panel>
   );

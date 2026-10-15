@@ -121,7 +121,7 @@ Once installed, your VPS hosts the following interfaces:
 |---|---|---|
 | **⚡ God-Level Cyber-Command HUD** | `http://<YOUR_VPS_IP>:8888` | **Unified hacker cockpit**: Matrix rain background, live intercept stream, instant master killswitch, 1-click service target matrix, interactive CLI terminal, and tactical audio feedback |
 | **WireGuard Web UI** | `http://<YOUR_VPS_IP>:51821` | Create device clients, scan QR codes, download `.conf` profiles |
-| **AdGuard Home Dashboard** | `http://<YOUR_VPS_IP>:8080` | Granular DNS settings, upstream DoH/DoT resolvers, custom blocklists |
+| **AdGuard Home Dashboard** | `http://localhost:8080 (via SSH tunnel)` | Granular DNS settings, upstream DoH/DoT resolvers, custom blocklists |
 | **AdGuard Home Wizard** | `http://<YOUR_VPS_IP>:3000` | Initial 1-time setup wizard (set admin username & password) |
 
 ---
@@ -185,7 +185,7 @@ sudo wg-quick up wg0
 
 ## 🛡️ Restricting Websites & Parental Controls
 
-Manage all restriction rules in the AdGuard Home dashboard (`http://<YOUR_VPS_IP>:8080`):
+Manage all restriction rules in the AdGuard Home dashboard (`http://localhost:8080 (via SSH tunnel)`):
 
 ### 1. One-Click App & Service Blocking
 Go to **Filters** ➡️ **Blocked services**:
@@ -223,8 +223,7 @@ If your VPS provider uses an external firewall (AWS Security Groups, Oracle Clou
 | `51820` | **UDP** | WireGuard VPN Tunnel Traffic | **Yes** (Public) |
 | `8888` | **TCP** | God-Level Cyber-Command Dashboard | Yes |
 | `51821` | **TCP** | WireGuard Web Admin Dashboard | Yes |
-| `8080` | **TCP** | AdGuard Home Dashboard | Yes |
-| `3000` | **TCP** | AdGuard Initial Setup Wizard | Yes (First run only) |
+| `80`, `443` | **TCP/UDP** | Panel over HTTPS (Caddy; 80 only for certificates/redirect) | Yes |
 
 ---
 
@@ -280,7 +279,7 @@ Also verify that UDP port `51820` is open in your cloud provider's firewall / se
 <details>
 <summary><strong>3. How do I change upstream DNS servers?</strong></summary>
 
-In the AdGuard Home dashboard (`http://<YOUR_VPS_IP>:8080`), go to **Settings** ➡️ **DNS settings** and configure your preferred upstream resolvers (e.g., Quad9 `tls://dns.quad9.net` or Cloudflare `https://cloudflare-dns.com/dns-query`).
+In the AdGuard Home dashboard (`http://localhost:8080 (via SSH tunnel)`), go to **Settings** ➡️ **DNS settings** and configure your preferred upstream resolvers (e.g., Quad9 `tls://dns.quad9.net` or Cloudflare `https://cloudflare-dns.com/dns-query`).
 </details>
 
 <details>
@@ -331,3 +330,11 @@ cd dashboard/frontend && pnpm install && pnpm dev     # UI on :3000
 ```
 
 The backend reaches AdGuard on `localhost:8080` and completes its first-run wizard automatically (via `localhost:3001`) using `ADGUARD_USER` / `ADGUARD_PASS`. To see WireGuard devices locally, the backend must be able to read `wireguard-data/wg0.json` (it is root-owned: `sudo chmod a+r wireguard-data/wg0.json`).
+
+## Security model
+
+- **Panel traffic is encrypted.** Caddy terminates TLS 1.2/1.3 (HTTP/2 + HTTP/3) in front of the panel. The panel itself publishes no port. Set `PANEL_DOMAIN` (a domain pointing at the server) and `PANEL_TLS=<your e-mail>` in `.env` for a free, auto-renewing Let's Encrypt certificate. With only an IP, Caddy uses its own CA: import `caddy-data/caddy/pki/authorities/local/root.crt` once on your devices, otherwise you must click through a warning, which is exactly what a man-in-the-middle needs.
+- **Device traffic is encrypted** by WireGuard (ChaCha20-Poly1305, in-kernel, very low CPU). DNS is **not** published on the public internet – devices reach AdGuard only through the tunnel, so the server is never an open resolver.
+- **Admin UIs** (AdGuard, wg-easy) listen on `127.0.0.1` only; use `ssh -L 8080:localhost:8080 -L 51821:localhost:51821 user@server` when you need them.
+- **Operator password:** change it in *Config Matrix → Operator password* (there is a strong-password generator). It is stored only as a salted bcrypt hash (cost 12); `PANEL_ADMIN_PASSWORD` is used just once, on first boot. Changing it signs out every other session.
+- **Devices:** add/remove them in *Device Ops → Add device* (no limit; the panel calls wg-easy's API using `WG_ADMIN_PASSWORD`).

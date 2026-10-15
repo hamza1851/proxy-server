@@ -3,6 +3,7 @@ import { ConfigService } from '../services/configService.js';
 import { AdGuardService } from '../services/adguardService.js';
 import { DeviceService } from '../services/deviceService.js';
 import { RuleSyncService, enforcementEnabled } from '../services/ruleSyncService.js';
+import { wgAdminConfigured } from '../services/wgEasyService.js';
 import { isDbConnected } from '../db/connection.js';
 
 export class ConfigController {
@@ -23,13 +24,15 @@ export class ConfigController {
   }
 
   /** Live health of every integration the panel depends on – drives the checklist in the Config tab. */
-  public static async getStatus(_req: Request, res: Response): Promise<void> {
+  public static async getStatus(req: Request, res: Response): Promise<void> {
     const stats = await AdGuardService.getStats();
     const mode = await AdGuardService.getBlockingMode();
     const rt = await ConfigService.getRuntimeConfig();
     res.json({
       adguard: { ok: stats.live, issue: stats.live ? null : AdGuardService.issue },
       wireguard: { ok: DeviceService.peerCount() > 0, peers: DeviceService.peerCount() },
+      wgAdmin: { ok: wgAdminConfigured() },
+      https: { ok: req.secure },
       database: { ok: isDbConnected() },
       vpsIp: { ok: Boolean(rt.vpsIp), value: rt.vpsIp },
       enforcement: { ok: enforcementEnabled() },

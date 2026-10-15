@@ -193,6 +193,19 @@ export class ApiClient {
     return this.request<{ configs: SystemConfigItem[]; runtime: RuntimeConfig }>('/config');
   }
 
+  public static async createDevice(name: string): Promise<{ id: string }> {
+    return this.request('/devices', { method: 'POST', body: JSON.stringify({ name }) });
+  }
+
+  public static async deleteDevice(id: string): Promise<void> {
+    await this.request(`/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  public static async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const res = await this.request<{ token: string }>('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
+    this.setToken(res.token); // old tokens are invalidated server-side; keep this session alive
+  }
+
   public static async getConfigStatus(): Promise<IntegrationStatus> {
     return this.request<IntegrationStatus>('/config/status');
   }

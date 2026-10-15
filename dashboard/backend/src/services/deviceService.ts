@@ -174,6 +174,18 @@ export class DeviceService {
     });
   }
 
+  /** Drop the stored per-device settings of a removed peer. */
+  public static async deleteStored(id: string): Promise<void> {
+    if (isDbConnected()) {
+      try {
+        await DeviceModel.deleteOne({ id });
+      } catch {
+        /* ignore */
+      }
+    }
+    this.writeLocalStore(this.getAllFromLocal().filter((d) => d.id !== id));
+  }
+
   public static async getById(id: string): Promise<Device | undefined> {
     const all = await this.getAll();
     return all.find((d) => d.id === id);

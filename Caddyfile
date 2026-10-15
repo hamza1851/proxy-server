@@ -1,0 +1,21 @@
+# HTTPS front door for the panel.
+#  PANEL_DOMAIN : your domain (real Let's Encrypt certificate) or the server IP (self-signed, see README)
+#  PANEL_TLS    : "internal" = Caddy's own local CA (default, works for an IP)
+#                 an e-mail address = obtain a free Let's Encrypt certificate (requires PANEL_DOMAIN to be a domain
+#                 pointing at this server, ports 80/443 open)
+{
+	# browsers send no SNI when connecting to a bare IP – serve the panel certificate anyway
+	default_sni {$PANEL_DOMAIN}
+}
+
+{$PANEL_DOMAIN} {
+	tls {$PANEL_TLS:internal}
+	encode zstd gzip
+	reverse_proxy 10.2.0.50:8000
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+}

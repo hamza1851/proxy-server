@@ -1,7 +1,5 @@
 import mongoose from 'mongoose';
-import bcrypt from 'bcryptjs';
 import { config } from '../config/index.js';
-import { UserModel } from './models/User.js';
 import { ConfigService } from '../services/configService.js';
 
 let isConnected = false;
@@ -22,9 +20,6 @@ export async function connectDatabase(): Promise<boolean> {
     isConnected = true;
     console.log('[Database] MongoDB connection established successfully.');
 
-    // Seed default admin user if empty
-    await seedAdminUser();
-
     // Seed initial configs if empty
     await ConfigService.seedDefaults();
 
@@ -43,22 +38,5 @@ export async function connectDatabase(): Promise<boolean> {
     console.warn('[Database] Failed to connect to MongoDB. Using local storage fallback:', err);
     isConnected = false;
     return false;
-  }
-}
-
-async function seedAdminUser(): Promise<void> {
-  try {
-    const adminExists = await UserModel.findOne({ username: config.adminUser });
-    if (!adminExists) {
-      const passwordHash = await bcrypt.hash(config.adminPassword, 10);
-      await UserModel.create({
-        username: config.adminUser,
-        passwordHash,
-        role: 'operator'
-      });
-      console.log(`[Database] Seeded initial operator: "${config.adminUser}"`);
-    }
-  } catch (err) {
-    console.error('[Database] Failed to seed admin user:', err);
   }
 }
