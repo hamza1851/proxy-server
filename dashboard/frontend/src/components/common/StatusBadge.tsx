@@ -7,50 +7,21 @@ interface StatusBadgeProps {
   className?: string;
 }
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, className }) => {
-  const configs = {
-    online: {
-      text: label || 'ONLINE',
-      classes: 'bg-cyber-green/10 text-cyber-green border-cyber-green/40 shadow-[0_0_8px_rgba(0,255,136,0.2)]',
-      dot: 'bg-cyber-green animate-pulse'
-    },
-    offline: {
-      text: label || 'OFFLINE',
-      classes: 'bg-slate-800 text-slate-400 border-slate-700',
-      dot: 'bg-slate-500'
-    },
-    bypassed: {
-      text: label || 'CARRIER BYPASS',
-      classes: 'bg-cyber-danger/10 text-cyber-danger border-cyber-danger/40 shadow-[0_0_8px_rgba(255,0,85,0.25)]',
-      dot: 'bg-cyber-danger'
-    },
-    frozen: {
-      text: label || 'CURFEW ACTIVE',
-      classes: 'bg-cyber-purple/15 text-cyber-purple border-cyber-purple/50 shadow-[0_0_8px_rgba(157,0,255,0.3)]',
-      dot: 'bg-cyber-purple animate-ping'
-    },
-    allowed: {
-      text: label || 'ALLOWED',
-      classes: 'bg-cyber-cyan/10 text-cyber-cyan border-cyber-cyan/30',
-      dot: 'bg-cyber-cyan'
-    },
-    blocked: {
-      text: label || 'BLOCKED',
-      classes: 'bg-cyber-danger/10 text-cyber-danger border-cyber-danger/40',
-      dot: 'bg-cyber-danger'
-    }
-  }[status];
+const MAP = {
+  online: { text: 'ONLINE', tone: 'green', led: 'green', pulse: true },
+  offline: { text: 'OFFLINE', tone: undefined, led: 'off', pulse: false },
+  bypassed: { text: 'CARRIER BYPASS', tone: 'red', led: 'red', pulse: false },
+  frozen: { text: 'CURFEW ACTIVE', tone: 'amber', led: 'amber', pulse: true },
+  allowed: { text: 'ALLOWED', tone: 'cyan', led: 'cyan', pulse: false },
+  blocked: { text: 'BLOCKED', tone: 'red', led: 'red', pulse: false }
+} as const;
 
+export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, className }) => {
+  const c = MAP[status];
   return (
-    <span
-      className={cn(
-        'inline-flex items-center space-x-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase border',
-        configs.classes,
-        className
-      )}
-    >
-      <span className={cn('w-1.5 h-1.5 rounded-full', configs.dot)} />
-      <span>{configs.text}</span>
+    <span className={cn('cp-tag', className)} data-tone={c.tone}>
+      <span className={cn('cp-led !w-1.5 !h-1.5', c.pulse && 'animate-led')} data-tone={c.led} aria-hidden />
+      {label || c.text}
     </span>
   );
 };

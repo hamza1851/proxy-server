@@ -1,13 +1,17 @@
-import React, { useState } from 'react';
-import { X, Copy, Check, Smartphone, Shield, Download, AlertTriangle, ArrowRight } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import { Copy, Check, Smartphone, Shield, Download, AlertTriangle, ArrowRight } from 'lucide-react';
 import { useDashboard } from '../../context/DashboardContext.js';
-import { TacticalButton } from '../common/TacticalButton.js';
+import { Modal } from '../common/Modal.js';
+import { useToast } from '../common/Toast.js';
+import { copyText } from '../../lib/utils.js';
 
 export const QrModal: React.FC = () => {
   const { qrModalOpen, setQrModalOpen, selectedDevice, runtimeConfig, setActiveTab } = useDashboard();
+  const toast = useToast();
   const [copiedType, setCopiedType] = useState<string | null>(null);
-
-  if (!qrModalOpen) return null;
+  const [qrSrc, setQrSrc] = useState<string | null>(null);
+  const [qrFailed, setQrFailed] = useState(false);
 
   const vpsIp = runtimeConfig?.vpsIp || '';
   const wgPort = runtimeConfig?.wgPort || 51820;
@@ -15,159 +19,132 @@ export const QrModal: React.FC = () => {
   const wgDns = runtimeConfig?.wireguardDns || '10.2.0.100';
 
   const wireguardConfig = `[Interface]
-PrivateKey = aAAA...YOUR_DEVICE_PRIVATE_KEY...
+PrivateKey = <DEVICE_PRIVATE_KEY>
 Address = ${selectedDevice?.ip || '10.8.0.2'}/24
 DNS = ${wgDns}
 
 [Peer]
-PublicKey = bBBB...SERVER_PUBLIC_KEY...
+PublicKey = <SERVER_PUBLIC_KEY>
 Endpoint = ${vpsIp || 'YOUR_VPS_IP'}:${wgPort}
 AllowedIPs = 0.0.0.0/0, ::/0
 PersistentKeepalive = 25`;
 
-  const copyToClipboard = (text: string, type: string) => {
-    navigator.clipboard.writeText(text);
+  // Rendered locally – the config never leaves the browser (it used to be sent to api.qrserver.com).
+  useEffect(() => {
+    if (!qrModalOpen) return;
+    let cancelled = false;
+    setQrFailed(false);
+    QRCode.toDataURL(wireguardConfig, { errorCorrectionLevel: 'M', margin: 1, width: 320, color: { dark: '#04070a', light: '#ffffff' } })
+      .then((url) => !cancelled && setQrSrc(url))
+      .catch(() => !cancelled && setQrFailed(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [qrModalOpen, wireguardConfig]);
+
+  const doCopy = async (text: string, type: string) => {
+    const ok = await copyText(text);
+    if (!ok) {
+      toast.error('Copy failed — select the text and copy it manually.');
+      return;
+    }
     setCopiedType(type);
-    setTimeout(() => setCopiedType(null), 2000);
+    window.setTimeout(() => setCopiedType((t) => (t === type ? null : t)), 2000);
   };
 
-  const goToConfigMatrix = () => {
-    setQrModalOpen(false);
-    setActiveTab('configs');
+  const download = () => {
+    const blob = new Blob([wireguardConfig], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(selectedDevice?.name || 'client').replace(/[^a-z0-9_-]+/gi, '_')}.conf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+
+  const close = () => setQrModalOpen(false);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div className="relative w-full max-w-xl bg-cyber-bg border border-cyber-cyan/40 rounded-xl p-5 shadow-[0_0_35px_rgba(0,243,255,0.3)] text-xs font-mono">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
-          <div className="flex items-center space-x-2 text-cyber-cyan font-hud font-bold text-sm tracking-wider">
-            <Smartphone className="w-4 h-4" />
-            <span>CLIENT ONBOARDING // [{selectedDevice?.name || 'NEW DEVICE'}]</span>
-          </div>
-          <button
-            onClick={() => setQrModalOpen(false)}
-            className="text-slate-500 hover:text-white transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Warning banner if VPS IP is not yet set in DB or .env */}
+    <Modal
+      open={qrModalOpen}
+      onClose={close}
+      title={`Client onboarding // ${selectedDevice?.name || 'new device'}`}
+      icon={<Smartphone className="w-4 h-4" aria-hidden />}
+      maxWidth="max-w-2xl"
+    >
+      <div className="space-y-4 text-xs">
         {!vpsIp && (
-          <div className="mb-4 p-2.5 bg-cyber-danger/15 border border-cyber-danger/50 rounded flex items-center justify-between text-cyber-danger text-[11px]">
-            <div className="flex items-center space-x-2">
-              <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-              <span>VPS Public IP is unconfigured in system directives.</span>
-            </div>
+          <div role="alert" className="p-2.5 bg-cyber-red/10 border border-cyber-red/50 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-cyber-red text-[11px]">
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 flex-none" aria-hidden /> VPS public IP is not configured.
+            </span>
             <button
-              onClick={goToConfigMatrix}
-              className="inline-flex items-center font-bold underline hover:text-white transition-colors"
+              type="button"
+              onClick={() => {
+                close();
+                setActiveTab('configs');
+              }}
+              className="inline-flex items-center font-bold underline hover:text-white min-h-8"
             >
-              Configure in Matrix <ArrowRight className="w-3 h-3 ml-1" />
+              Configure in Matrix <ArrowRight className="w-3 h-3 ml-1" aria-hidden />
             </button>
           </div>
         )}
 
-        {/* Content */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* QR Code Placeholder / SVG */}
-          <div className="flex flex-col items-center justify-center p-4 rounded bg-black border border-slate-800">
-            <div className="w-44 h-44 bg-white p-2 rounded flex items-center justify-center shadow-lg">
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(
-                  wireguardConfig
-                )}`}
-                alt="WireGuard Setup QR"
-                className="w-full h-full object-contain"
-                onError={(e) => {
-                  (e.target as HTMLElement).style.display = 'none';
-                }}
-              />
+        <div role="note" className="p-2.5 bg-cyber-amber/10 border border-cyber-amber/40 rounded-sm text-cyber-amber text-[11px] leading-relaxed">
+          This is a <b>template</b>: the key fields are placeholders. Generate the real per-device keys in wg-easy, or paste yours in before importing.
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-[200px_1fr] gap-4">
+          <div className="flex flex-col items-center justify-center p-3 rounded-sm bg-black/40 border border-cyber-line">
+            <div className="w-44 h-44 bg-white p-1.5 rounded-sm flex items-center justify-center">
+              {qrSrc && !qrFailed ? (
+                <img src={qrSrc} alt="QR code of the WireGuard configuration template" className="w-full h-full object-contain" style={{ imageRendering: 'pixelated' }} />
+              ) : (
+                <span className="text-[10px] text-slate-600 text-center px-2">{qrFailed ? 'QR generation failed' : 'Rendering…'}</span>
+              )}
             </div>
-            <span className="text-[10px] text-slate-400 mt-2 text-center">
-              Scan via WireGuard mobile application
-            </span>
+            <span className="text-[10px] text-cyber-mu mt-2 text-center">Rendered locally · scan in the WireGuard app</span>
           </div>
 
-          {/* Configuration and copy links */}
-          <div className="flex flex-col justify-between space-y-3">
+          <div className="min-w-0 space-y-3">
             <div>
-              <span className="block text-[10px] font-mono uppercase text-slate-400 mb-1">
-                Encrypted DNS (DoH / iOS Profile)
-              </span>
-              <div className="flex items-center justify-between bg-black/60 border border-slate-700 p-2 rounded">
-                <span className="truncate text-cyber-green text-[11px] mr-2">
-                  {dohUrl}
-                </span>
-                <button
-                  onClick={() => copyToClipboard(dohUrl, 'doh')}
-                  className="text-slate-400 hover:text-white"
-                  title="Copy DoH"
-                >
-                  {copiedType === 'doh' ? (
-                    <Check className="w-3.5 h-3.5 text-cyber-green" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
+              <span className="cp-label block mb-1.5">Encrypted DNS (DoH / iOS profile)</span>
+              <div className="flex items-center gap-2 bg-black/40 border border-cyber-line p-2 rounded-sm">
+                <span className="truncate text-cyber-green text-[11px] flex-1 select-all">{dohUrl}</span>
+                <button type="button" onClick={() => doCopy(dohUrl, 'doh')} className="p-2 -m-1 text-cyber-mu hover:text-white" aria-label="Copy DoH URL">
+                  {copiedType === 'doh' ? <Check className="w-3.5 h-3.5 text-cyber-green" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
             </div>
 
             <div>
-              <span className="block text-[10px] font-mono uppercase text-slate-400 mb-1">
-                WireGuard Client File (Dynamic Directives)
-              </span>
-              <div className="bg-black/60 border border-slate-700 p-2 rounded text-[10px] text-slate-400 h-24 overflow-y-auto font-mono">
+              <span className="cp-label block mb-1.5">WireGuard client file</span>
+              <pre tabIndex={0} className="bg-black/40 border border-cyber-line p-2 rounded-sm text-[10.5px] text-cyber-mu h-28 overflow-auto whitespace-pre select-all">
                 {wireguardConfig}
-              </div>
+              </pre>
             </div>
 
-            <div className="flex space-x-2 pt-1">
-              <TacticalButton
-                size="sm"
-                variant="cyan"
-                className="flex-1"
-                onClick={() => copyToClipboard(wireguardConfig, 'wg')}
-              >
-                {copiedType === 'wg' ? (
-                  <Check className="w-3.5 h-3.5 mr-1" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5 mr-1" />
-                )}
-                COPY CONFIG
-              </TacticalButton>
-
-              <TacticalButton
-                size="sm"
-                variant="outline"
-                className="flex-1"
-                onClick={() => {
-                  const blob = new Blob([wireguardConfig], { type: 'text/plain' });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `${selectedDevice?.name || 'client'}.conf`;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                }}
-              >
-                <Download className="w-3.5 h-3.5 mr-1" />
-                DOWNLOAD
-              </TacticalButton>
+            <div className="flex flex-col xs:flex-row gap-2">
+              <button type="button" className="cp-btn flex-1" data-tone="cyan" onClick={() => doCopy(wireguardConfig, 'wg')}>
+                {copiedType === 'wg' ? <Check className="w-3.5 h-3.5" aria-hidden /> : <Copy className="w-3.5 h-3.5" aria-hidden />} {copiedType === 'wg' ? 'Copied' : 'Copy config'}
+              </button>
+              <button type="button" className="cp-btn flex-1" data-tone="ghost" onClick={download}>
+                <Download className="w-3.5 h-3.5" aria-hidden /> Download
+              </button>
             </div>
           </div>
         </div>
 
-        {/* Footer info */}
-        <div className="mt-4 pt-3 border-t border-slate-800 text-[10px] text-slate-500 flex items-center justify-between">
-          <span className="flex items-center">
-            <Shield className="w-3 h-3 text-cyber-green mr-1" />
-            256-bit ChaCha20-Poly1305 End-to-End Encryption
+        <div className="pt-3 border-t border-cyber-line text-[10px] text-cyber-mu flex flex-col xs:flex-row xs:items-center justify-between gap-1">
+          <span className="flex items-center gap-1.5">
+            <Shield className="w-3 h-3 text-cyber-green" aria-hidden /> WireGuard · ChaCha20-Poly1305
           </span>
           <span className="text-cyber-cyan">Assigned IP: {selectedDevice?.ip || '10.8.0.2'}</span>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 };

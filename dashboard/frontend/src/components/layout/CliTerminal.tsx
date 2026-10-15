@@ -1,155 +1,230 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Terminal, X, CornerDownLeft } from 'lucide-react';
 import { useDashboard } from '../../context/DashboardContext.js';
+import { SERVICE_IDS } from '../../lib/services.js';
+import { errMsg } from '../../lib/utils.js';
 
 interface CliTerminalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
+const BANNER = ['CYBER-COMMAND PROXY SHELL v2.5 initialized.', 'Type "help" to display operational directives.'];
+
 export const CliTerminal: React.FC<CliTerminalProps> = ({ isOpen, onClose }) => {
-  const {
-    devices,
-    toggleKillswitch,
-    toggleDeviceBypass,
-    freezeDevice,
-    toggleUniversalService,
-    refreshAll,
-    playBeep
-  } = useDashboard();
+  const { devices, telemetry, blockedServices, toggleKillswitch, toggleDeviceBypass, freezeDevice, toggleUniversalService, refreshAll, playBeep } =
+    useDashboard();
 
   const [input, setInput] = useState<string>('');
-  const [history, setHistory] = useState<string[]>([
-    'CYBER-COMMAND PROXY SHELL v2.4 initialized.',
-    'Type "help" to display operational directives.'
-  ]);
-
+  const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<string[]>(BANNER);
+  const cmdHistory = useRef<string[]>([]);
+  const cursor = useRef<number>(-1);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (isOpen) {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+      bottomRef.current?.scrollIntoView({ block: 'nearest' });
+      inputRef.current?.focus({ preventScroll: true });
     }
   }, [history, isOpen]);
 
   if (!isOpen) return null;
 
-  const handleCommand = async (cmdStr: string) => {
-    const raw = cmdStr.trim();
-    if (!raw) return;
+  /** Accepts a device id, exact name, or unique name prefix (case-insensitive). */
+  const findDevice = (q: string) => {
+    const needle = q.toLowerCase();
+    return (
+      devices.find((d) => d.id.toLowerCase() === needle) ||
+      devices.find((d) => d.name.toLowerCase() === needle) ||
+      devices.find((d) => d.ip === q)
+    );
+  };
 
-    playBeep(1100, 0.04);
-    const newHistory = [...history, `$ ${raw}`];
-    const parts = raw.split(' ');
+  const run = async (raw: string): Promise<string[]> => {
+    const parts = raw.split(/\s+/).filter(Boolean);
     const command = parts[0].toLowerCase();
     const args = parts.slice(1);
+    const out: string[] = [];
 
     switch (command) {
       case 'help':
-        newHistory.push(
+        out.push(
           'Directives:',
           '  help                         - List available commands',
+          '  status                       - Show killswitch / global block state',
           '  killswitch                   - Toggle global DNS emergency killswitch',
           '  devices                      - Display configured proxy clients',
-          '  bypass <device_id> [0|1]     - Toggle carrier bypass for target',
-          '  freeze <device_id> <mins>    - Enforce curfew lockdown on target',
-          '  block <service_id>           - Toggle universal block on service (tiktok, instagram, etc)',
+          '  bypass <device> [0|1]        - Toggle carrier bypass for target',
+          '  freeze <device> <mins>       - Enforce curfew lockdown (0 = release)',
+          '  block <service_id>           - Toggle universal block (tiktok, instagram, ...)',
+          '  services                     - List valid service ids',
           '  refresh                      - Sync telemetry state from proxy core',
-          '  clear                        - Clear terminal buffer'
+          '  clear                        - Clear terminal buffer',
+          '<device> may be an id, IP or exact name. ↑/↓ recalls history.'
         );
         break;
 
-      case 'clear':
-        setHistory([]);
-        setInput('');
-        return;
+      case 'status':
+        out.push(
+          `  killswitch : ${telemetry?.emergencyKillswitch ? 'ENGAGED' : 'standby'}`,
+          `  global blocks (${blockedServices.length}): ${blockedServices.join(', ') || 'none'}`,
+          `  data source: ${telemetry?.dataSource === 'demo' ? 'DEMO (AdGuard offline)' : 'live'}`
+        );
+        break;
 
       case 'killswitch':
         await toggleKillswitch();
-        newHistory.push('>> Master Killswitch toggled.');
+        out.push('>> Master Killswitch toggle sent.');
         break;
 
       case 'devices':
+        if (devices.length === 0) out.push('No devices registered.');
         devices.forEach((d) => {
-          newHistory.push(`  [${d.id}] ${d.name} | IP: ${d.ip} | Bypass: ${d.bypassed ? 'ON' : 'OFF'} | Curfew: ${d.curfew?.active ? 'LOCKED' : 'PASS'}`);
+          out.push(`  [${d.id}] ${d.name} | IP: ${d.ip} | Bypass: ${d.bypassed ? 'ON' : 'OFF'} | Curfew: ${d.curfew?.active ? 'LOCKED' : 'PASS'}`);
         });
         break;
 
-      case 'bypass':
-        if (args.length < 1) {
-          newHistory.push('Usage: bypass <device_id> [0|1]');
-        } else {
-          const dev = devices.find((d) => d.id === args[0]);
-          if (!dev) {
-            newHistory.push(`Device [${args[0]}] not recognized.`);
-          } else {
-            const nextBypass = args[1] !== undefined ? args[1] === '1' : !dev.bypassed;
-            await toggleDeviceBypass(dev.id, nextBypass);
-            newHistory.push(`>> Device [${dev.name}] bypass updated to: ${nextBypass ? 'CARRIER DIRECT' : 'PROXY SHIELD'}`);
-          }
-        }
+      case 'services':
+        out.push(`  ${SERVICE_IDS.join(', ')}`);
         break;
 
-      case 'freeze':
+      case 'bypass': {
+        if (args.length < 1) {
+          out.push('Usage: bypass <device> [0|1]');
+          break;
+        }
+        const dev = findDevice(args[0]);
+        if (!dev) {
+          out.push(`Device [${args[0]}] not recognized.`);
+          break;
+        }
+        const flag = args[1];
+        if (flag !== undefined && flag !== '0' && flag !== '1') {
+          out.push('Flag must be 0 or 1.');
+          break;
+        }
+        const next = flag !== undefined ? flag === '1' : !dev.bypassed;
+        await toggleDeviceBypass(dev.id, next);
+        out.push(`>> [${dev.name}] bypass → ${next ? 'CARRIER DIRECT' : 'PROXY SHIELD'}`);
+        break;
+      }
+
+      case 'freeze': {
         if (args.length < 2) {
-          newHistory.push('Usage: freeze <device_id> <minutes>');
-        } else {
-          const dev = devices.find((d) => d.id === args[0]);
-          const mins = parseInt(args[1], 10);
-          if (!dev) {
-            newHistory.push(`Device [${args[0]}] not recognized.`);
-          } else if (isNaN(mins)) {
-            newHistory.push('Minutes must be a valid integer.');
-          } else {
-            await freezeDevice(dev.id, mins);
-            newHistory.push(`>> Lockdown active on [${dev.name}] for ${mins} minutes.`);
-          }
+          out.push('Usage: freeze <device> <minutes>');
+          break;
+        }
+        const dev = findDevice(args[0]);
+        const mins = Number(args[1]);
+        if (!dev) out.push(`Device [${args[0]}] not recognized.`);
+        else if (!Number.isInteger(mins) || mins < 0 || mins > 1440) out.push('Minutes must be an integer between 0 and 1440.');
+        else {
+          await freezeDevice(dev.id, mins);
+          out.push(mins === 0 ? `>> Lockdown released on [${dev.name}].` : `>> Lockdown active on [${dev.name}] for ${mins} minutes.`);
         }
         break;
+      }
 
-      case 'block':
+      case 'block': {
         if (args.length < 1) {
-          newHistory.push('Usage: block <service_id>');
-        } else {
-          await toggleUniversalService(args[0].toLowerCase());
-          newHistory.push(`>> Target service [${args[0]}] toggled.`);
+          out.push('Usage: block <service_id>   (see "services")');
+          break;
         }
+        const id = args[0].toLowerCase();
+        if (!SERVICE_IDS.includes(id)) {
+          out.push(`Unknown service "${id}". Valid: ${SERVICE_IDS.join(', ')}`);
+          break;
+        }
+        const wasBlocked = blockedServices.includes(id);
+        await toggleUniversalService(id);
+        out.push(`>> [${id}] ${wasBlocked ? 'released' : 'blocked'} globally.`);
         break;
+      }
 
       case 'refresh':
         await refreshAll();
-        newHistory.push('>> Core telemetry re-synced.');
+        out.push('>> Core telemetry re-synced.');
         break;
 
       default:
-        newHistory.push(`Command unrecognized: "${command}". Enter "help" for syntax.`);
+        out.push(`Command unrecognized: "${command}". Enter "help" for syntax.`);
+    }
+    return out;
+  };
+
+  const handleCommand = async (cmdStr: string) => {
+    const raw = cmdStr.trim();
+    if (!raw || busy) return;
+
+    playBeep(1100, 0.04);
+    cmdHistory.current = [...cmdHistory.current.filter((c) => c !== raw), raw].slice(-50);
+    cursor.current = -1;
+    setInput('');
+
+    if (raw.toLowerCase() === 'clear') {
+      setHistory([]);
+      return;
     }
 
-    setHistory(newHistory);
-    setInput('');
+    setHistory((h) => [...h, `$ ${raw}`]);
+    setBusy(true);
+    try {
+      const lines = await run(raw);
+      setHistory((h) => [...h, ...lines]);
+    } catch (err) {
+      setHistory((h) => [...h, `!! ${errMsg(err)}`]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const hist = cmdHistory.current;
+    if (e.key === 'ArrowUp' && hist.length) {
+      e.preventDefault();
+      cursor.current = cursor.current < 0 ? hist.length - 1 : Math.max(0, cursor.current - 1);
+      setInput(hist[cursor.current]);
+    } else if (e.key === 'ArrowDown' && hist.length) {
+      e.preventDefault();
+      if (cursor.current < 0) return;
+      cursor.current += 1;
+      if (cursor.current >= hist.length) {
+        cursor.current = -1;
+        setInput('');
+      } else setInput(hist[cursor.current]);
+    } else if (e.key === 'Escape') {
+      onClose();
+    }
   };
 
   return (
-    <div className="border-b border-cyber-border bg-cyber-bg/95 font-mono text-xs px-4 py-3 shadow-2xl relative">
-      <div className="max-w-7xl mx-auto">
-        <div className="flex items-center justify-between pb-2 border-b border-slate-800 text-slate-400">
-          <div className="flex items-center space-x-2 text-cyber-green font-bold">
-            <Terminal className="w-4 h-4" />
-            <span>OPERATOR CLI TERMINAL // ROOT LEVEL ACCESS</span>
+    <section aria-label="Operator command shell" className="border-b border-cyber-line bg-black/90 backdrop-blur text-xs relative z-30 animate-fadeIn">
+      <div className="max-w-[1920px] mx-auto px-3 sm:px-5 lg:px-8 py-3">
+        <div className="flex items-center justify-between pb-2 border-b border-cyber-line">
+          <div className="flex items-center gap-2 text-cyber-green font-hud font-bold tracking-[0.14em] text-[11px] min-w-0">
+            <Terminal className="w-4 h-4 flex-none" aria-hidden />
+            <span className="truncate">OPERATOR SHELL // ROOT</span>
           </div>
-          <button
-            onClick={onClose}
-            className="text-slate-500 hover:text-white transition-colors"
-          >
+          <button type="button" onClick={onClose} aria-label="Close command shell" className="text-cyber-mu hover:text-white p-2 -m-2">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="h-40 overflow-y-auto py-2 space-y-1 text-slate-300">
+        <div className="h-40 sm:h-48 overflow-y-auto cp-scroll-y py-2 space-y-0.5 text-cyber-ink/90 break-words" role="log" aria-live="polite">
           {history.map((line, idx) => (
             <div
               key={idx}
-              className={line.startsWith('$') ? 'text-cyber-cyan font-bold' : line.startsWith('>>') ? 'text-cyber-green' : ''}
+              className={
+                line.startsWith('$')
+                  ? 'text-cyber-cyan font-bold'
+                  : line.startsWith('>>')
+                  ? 'text-cyber-green'
+                  : line.startsWith('!!')
+                  ? 'text-cyber-red'
+                  : 'whitespace-pre-wrap'
+              }
             >
               {line}
             </div>
@@ -160,24 +235,37 @@ export const CliTerminal: React.FC<CliTerminalProps> = ({ isOpen, onClose }) => 
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            handleCommand(input);
+            void handleCommand(input);
           }}
-          className="flex items-center space-x-2 mt-1 pt-2 border-t border-slate-800"
+          className="flex items-center gap-2 pt-2 border-t border-cyber-line"
         >
-          <span className="text-cyber-green font-bold">root@cyberproxy:~#</span>
+          <label htmlFor="cli-input" className="text-cyber-green font-bold whitespace-nowrap hidden xs:inline">
+            root@cyberproxy:~#
+          </label>
+          <span className="text-cyber-green font-bold xs:hidden" aria-hidden>
+            $
+          </span>
           <input
+            id="cli-input"
+            ref={inputRef}
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Type directive (e.g., help, killswitch, devices)..."
-            className="flex-1 bg-transparent text-cyber-cyan outline-none border-none placeholder:text-slate-600 font-mono text-xs"
-            autoFocus
+            onKeyDown={onKeyDown}
+            placeholder={busy ? 'executing…' : 'help, status, killswitch, devices…'}
+            disabled={busy}
+            autoCapitalize="off"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="send"
+            className="flex-1 min-w-0 bg-transparent text-cyber-cyan outline-none border-none placeholder:text-cyber-dim text-[16px] md:text-xs min-h-10"
           />
-          <button type="submit" className="text-slate-500 hover:text-cyber-cyan">
+          <button type="submit" disabled={busy} aria-label="Run command" className="text-cyber-mu hover:text-cyber-cyan p-2 -m-2">
             <CornerDownLeft className="w-4 h-4" />
           </button>
         </form>
       </div>
-    </div>
+    </section>
   );
 };

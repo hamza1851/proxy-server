@@ -8,20 +8,34 @@ import { SplashController } from './controllers/splashController.js';
 import { authMiddleware } from './middleware/authMiddleware.js';
 import { connectDatabase } from './db/connection.js';
 import { CleanupService } from './services/cleanupService.js';
+import { RuleSyncService } from './services/ruleSyncService.js';
 
 export const app = express();
 
+app.disable('x-powered-by');
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '256kb' }));
+
+// Baseline hardening headers for the panel itself (the /blocked page sets its own stricter CSP)
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  if (req.path !== '/blocked') {
+    res.setHeader('X-Frame-Options', 'DENY');
+  }
+  next();
+});
 
 // Initialize MongoDB Connection (resilient with local fallback)
 connectDatabase()
   .then(() => {
     CleanupService.initScheduledRetentionJob();
+    RuleSyncService.startScheduler();
   })
   .catch((err) => {
     console.warn('[Database] Initial connection attempt error:', err);
     CleanupService.initScheduledRetentionJob();
+    RuleSyncService.startScheduler();
   });
 
 // API endpoints (with auth protection)

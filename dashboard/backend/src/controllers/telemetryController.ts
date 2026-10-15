@@ -3,19 +3,21 @@ import { SystemService } from '../services/systemService.js';
 import { AdGuardService } from '../services/adguardService.js';
 import { DeviceService } from '../services/deviceService.js';
 import { CleanupService } from '../services/cleanupService.js';
-
-let emergencyKillswitchActive = false;
+import { RuleSyncService } from '../services/ruleSyncService.js';
 
 export class TelemetryController {
   public static async getTelemetry(_req: Request, res: Response): Promise<void> {
     try {
       const system = SystemService.getMetrics();
-      const stats = await AdGuardService.getStats();
-      const devices = await DeviceService.getAll();
-      const blockedServices = await AdGuardService.getBlockedServices();
+      const [{ data: stats, live: statsLive }, devices, { data: blockedServices }, killswitch] = await Promise.all([
+        AdGuardService.getStats(),
+        DeviceService.getAll(),
+        AdGuardService.getBlockedServices(),
+        RuleSyncService.getKillswitchState()
+      ]);
 
       const totalQueries = stats.num_dns_queries || 0;
-      const blockedQueries = (stats.num_blocked_filtering || 0) + (stats.num_replaced_safebrowsing || 0);
+      const blockedQueries = (stats.num_blocked_filtering || 0) + (stats.num_replaced_safebrowsing || 0) + (stats.num_replaced_parental || 0);
       const blockRate = totalQueries > 0 ? Math.round((blockedQueries / totalQueries) * 100) : 0;
 
       res.json({
@@ -24,13 +26,16 @@ export class TelemetryController {
           totalQueries,
           blockedQueries,
           blockRate,
-          avgLatencyMs: Math.round((stats.avg_processing_time || 0.012) * 1000)
+          // AdGuard reports seconds; no invented fallback value
+          avgLatencyMs: Math.round((stats.avg_processing_time || 0) * 1000)
         },
         services: blockedServices,
-        emergencyKillswitch: emergencyKillswitchActive,
+        // derived from AdGuard's own rules, so it survives restarts and can't drift from reality
+        emergencyKillswitch: killswitch === true,
         activeDevicesCount: devices.filter((d) => d.status === 'online').length,
         totalDevicesCount: devices.length,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
+        dataSource: statsLive ? 'live' : 'demo'
       });
     } catch (err) {
       console.error('[TelemetryController] Error:', err);
@@ -40,9 +45,11 @@ export class TelemetryController {
 
   public static async getQueries(_req: Request, res: Response): Promise<void> {
     try {
-      const queries = await AdGuardService.getQueryLog();
-      CleanupService.persistQueryEntries(queries).catch(() => {});
-      res.json(queries);
+      const { data, live } = await AdGuardService.getQueryLog();
+      // only real queries go into the retention database – demo rows used to be stored as if they were real
+      if (live) CleanupService.persistQueryEntries(data).catch(() => {});
+      res.setHeader('X-Data-Source', live ? 'live' : 'demo');
+      res.json(data);
     } catch (err) {
       console.error('[TelemetryController] Error:', err);
       res.status(500).json({ error: 'Failed to fetch query telemetry' });
@@ -50,19 +57,21 @@ export class TelemetryController {
   }
 
   public static async toggleKillswitch(req: Request, res: Response): Promise<void> {
+    const active = Boolean(req.body?.active);
     try {
-      const { active } = req.body;
-      emergencyKillswitchActive = Boolean(active);
-      await AdGuardService.setEmergencyKillswitch(emergencyKillswitchActive);
+      await RuleSyncService.setKillswitch(active);
       res.json({
         success: true,
-        emergencyKillswitch: emergencyKillswitchActive,
-        message: emergencyKillswitchActive
-          ? 'EMERGENCY PROTOCOL ENGAGED: ALL EXTERNAL DNS TRAFFIC DROPPED'
-          : 'NORMALCY RESTORED: FILTRATION SHIELDS ACTIVE'
+        emergencyKillswitch: active,
+        message: active ? 'EMERGENCY PROTOCOL ENGAGED: ALL DNS QUERIES ARE BEING BLOCKED' : 'NORMALCY RESTORED: FILTRATION SHIELDS ACTIVE'
       });
     } catch (err) {
-      res.status(500).json({ error: 'Failed to toggle killswitch' });
+      // 502: the upstream (AdGuard) did not confirm – the UI must not show the killswitch as engaged
+      console.error('[TelemetryController] Killswitch failed:', err);
+      res.status(502).json({
+        success: false,
+        error: `Killswitch not ${active ? 'engaged' : 'released'}: ${err instanceof Error ? err.message : 'AdGuard Home did not respond'}`
+      });
     }
   }
 }

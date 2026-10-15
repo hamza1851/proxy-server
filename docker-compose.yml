@@ -63,8 +63,8 @@ services:
     networks:
       proxy_net:
         ipv4_address: 10.2.0.25
-    ports:
-      - "27017:27017"
+    # MongoDB is only reachable from other containers on proxy_net (the panel uses 10.2.0.25:27017).
+    # It was previously published on the host's 27017 with no authentication – do not re-add a public port.
 
   god-panel:
     build:
@@ -80,7 +80,13 @@ services:
       - MONGODB_URI=${MONGODB_URI:-mongodb://10.2.0.25:27017/cyberproxy}
       - PANEL_ADMIN_USER=${PANEL_ADMIN_USER:-admin}
       - PANEL_ADMIN_PASSWORD=${PANEL_ADMIN_PASSWORD:-ProxyMaster2025!}
-      - JWT_SECRET=${JWT_SECRET:-cyber-proxy-super-secret-key-2025}
+      # Leave empty to get a random per-boot secret; set a long random value to keep sessions across restarts
+      - JWT_SECRET=${JWT_SECRET:-}
+      # Credentials you chose in the AdGuard Home setup wizard (the panel uses them to read stats / write rules)
+      - ADGUARD_USER=${ADGUARD_USER:-admin}
+      - ADGUARD_PASS=${ADGUARD_PASS:-ProxyMaster2025!}
+      # true = push custom domains, per-device domains and curfews into AdGuard's custom rules
+      - ENFORCE_RULES=${ENFORCE_RULES:-false}
     networks:
       proxy_net:
         ipv4_address: 10.2.0.50

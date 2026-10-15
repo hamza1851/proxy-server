@@ -12,10 +12,7 @@ interface State {
 }
 
 export class ErrorBoundary extends Component<Props, State> {
-  public state: State = {
-    hasError: false,
-    error: null
-  };
+  public state: State = { hasError: false, error: null };
 
   public static getDerivedStateFromError(error: Error): State {
     return { hasError: true, error };
@@ -28,39 +25,32 @@ export class ErrorBoundary extends Component<Props, State> {
   public render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="p-6 bg-cyber-card/95 border-2 border-cyber-danger/60 rounded-xl shadow-[0_0_30px_rgba(255,0,85,0.25)] text-center max-w-lg mx-auto my-12 font-mono">
+        <div role="alert" data-tone="red" className="cp-panel p-6 text-center max-w-lg mx-auto my-12">
           <div className="flex justify-center mb-3">
-            <span className="p-3 bg-cyber-danger/10 border border-cyber-danger/40 rounded-full text-cyber-danger animate-pulse">
-              <AlertTriangle className="w-8 h-8" />
+            <span className="p-3 bg-cyber-red/10 border border-cyber-red/40 rounded-full text-cyber-red animate-led">
+              <AlertTriangle className="w-7 h-7" aria-hidden />
             </span>
           </div>
-
-          <h2 className="font-hud font-extrabold text-sm text-cyber-danger tracking-wider uppercase mb-1">
+          <h2 className="font-hud font-bold text-sm text-cyber-red tracking-[0.18em] uppercase mb-1">
             {this.props.fallbackTitle || 'SUBSYSTEM RUNTIME FAULT'}
           </h2>
-
-          <p className="text-xs text-slate-400 mb-4">
+          <p className="text-xs text-cyber-mu mb-4">
             An isolated component failure occurred. Core proxy shielding remains unaffected.
           </p>
-
-          <div className="bg-black/80 border border-slate-800 p-3 rounded text-[11px] text-cyber-danger/90 font-mono text-left overflow-x-auto mb-4">
+          <pre className="bg-black/60 border border-cyber-line p-3 rounded text-[11px] text-cyber-red/90 text-left overflow-x-auto mb-4 whitespace-pre-wrap break-words">
             {this.state.error?.message || 'Unknown runtime error'}
+          </pre>
+          <div className="flex flex-col sm:flex-row gap-2 justify-center">
+            <button type="button" className="cp-btn" data-tone="ghost" onClick={() => this.setState({ hasError: false, error: null })}>
+              Retry render
+            </button>
+            <button type="button" className="cp-btn" data-tone="red" onClick={() => window.location.reload()}>
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden /> Reboot UI
+            </button>
           </div>
-
-          <button
-            onClick={() => {
-              this.setState({ hasError: false, error: null });
-              window.location.reload();
-            }}
-            className="inline-flex items-center px-4 py-2 bg-cyber-danger/20 border border-cyber-danger text-cyber-danger hover:bg-cyber-danger hover:text-white rounded text-xs font-mono font-bold tracking-wider uppercase transition-all shadow-[0_0_15px_rgba(255,0,85,0.3)]"
-          >
-            <RefreshCw className="w-3.5 h-3.5 mr-2 animate-spin" />
-            REBOOT SUBSYSTEM
-          </button>
         </div>
       );
     }
-
     return this.props.children;
   }
 }

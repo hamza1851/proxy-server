@@ -1,244 +1,182 @@
 import React, { useState, useMemo } from 'react';
-import {
-  Database,
-  Trash2,
-  Search,
-  Clock,
-  HardDrive,
-  AlertTriangle,
-  CheckCircle,
-  RefreshCw,
-  ExternalLink,
-  ShieldAlert,
-  Server
-} from 'lucide-react';
+import { Database, Trash2, Search, Clock, HardDrive, AlertTriangle, CheckCircle2, XCircle, RefreshCw, ExternalLink, ShieldAlert, Server, X } from 'lucide-react';
 import { useDashboard } from '../../context/DashboardContext.js';
-import { TacticalButton } from '../common/TacticalButton.js';
 import { StatCard } from '../common/StatCard.js';
-import { formatNumber } from '../../lib/utils.js';
+import { Panel } from '../common/Panel.js';
+import { formatNumber, errMsg } from '../../lib/utils.js';
 import { PurgeConfirmModal } from '../modals/PurgeConfirmModal.js';
 
+type Timeframe = 'policy' | '30' | '7' | 'all';
+
+const humanSpan = (days: number): string => {
+  if (days >= 365 && days % 365 === 0) return `${days / 365} YR`;
+  if (days >= 30) return `~${Math.round(days / 30)} MO`;
+  return `${days} D`;
+};
+
 export const GlobalRetentionControl: React.FC = () => {
-  const {
-    devices,
-    monitoringStorageStats,
-    refreshMonitoringStats,
-    purgeGlobalLogs,
-    setActiveTab
-  } = useDashboard();
+  const { devices, monitoringStorageStats, refreshMonitoringStats, purgeGlobalLogs, setActiveTab } = useDashboard();
 
   const [selectedTargetId, setSelectedTargetId] = useState<string>('all');
   const [deviceSearchQuery, setDeviceSearchQuery] = useState<string>('');
-  const [timeframeOption, setTimeframeOption] = useState<string>('policy'); // 'policy', '30', '7', 'all'
+  const [timeframeOption, setTimeframeOption] = useState<Timeframe>('policy');
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState<boolean>(false);
   const [isExecuting, setIsExecuting] = useState<boolean>(false);
-  const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const retentionDays = monitoringStorageStats?.retentionDays || 90;
 
-  // Filtered devices based on search query
   const filteredDevices = useMemo(() => {
-    if (!deviceSearchQuery.trim()) return devices;
-    const query = deviceSearchQuery.toLowerCase();
-    return devices.filter(
-      (d) =>
-        d.name.toLowerCase().includes(query) ||
-        d.ip.toLowerCase().includes(query) ||
-        d.os.toLowerCase().includes(query)
-    );
+    const query = deviceSearchQuery.trim().toLowerCase();
+    if (!query) return devices;
+    return devices.filter((d) => d.name.toLowerCase().includes(query) || d.ip.toLowerCase().includes(query) || d.os.toLowerCase().includes(query));
   }, [devices, deviceSearchQuery]);
 
-  const targetDevice = useMemo(() => {
-    if (selectedTargetId === 'all') return null;
-    return devices.find((d) => d.id === selectedTargetId) || null;
-  }, [devices, selectedTargetId]);
+  // If the chosen device gets filtered out of the dropdown, keep it visible so the <select> stays truthful
+  const selectableDevices = useMemo(() => {
+    if (selectedTargetId === 'all' || filteredDevices.some((d) => d.id === selectedTargetId)) return filteredDevices;
+    const sel = devices.find((d) => d.id === selectedTargetId);
+    return sel ? [sel, ...filteredDevices] : filteredDevices;
+  }, [filteredDevices, devices, selectedTargetId]);
 
-  const targetName = targetDevice
-    ? `${targetDevice.name} [${targetDevice.ip}]`
-    : 'ALL DEVICES (GLOBAL WIPE / RETENTION CYCLE)';
+  const targetDevice = useMemo(() => (selectedTargetId === 'all' ? null : devices.find((d) => d.id === selectedTargetId) || null), [devices, selectedTargetId]);
+
+  const targetName = targetDevice ? `${targetDevice.name} [${targetDevice.ip}]` : 'ALL DEVICES (GLOBAL)';
 
   const getOlderThanDays = (): number => {
-    if (timeframeOption === 'all') return 0; // Wipe all
+    if (timeframeOption === 'all') return 0; // backend: 0 = purge everything for the target
     if (timeframeOption === '30') return 30;
     if (timeframeOption === '7') return 7;
-    return retentionDays; // Default configured policy
+    return retentionDays;
   };
 
   const timeframeLabel = useMemo(() => {
-    if (timeframeOption === 'all') return 'ALL HISTORICAL MONITORING LOGS (COMPLETE WIPE)';
-    if (timeframeOption === '30') return 'RECORDS OLDER THAN 30 DAYS (1 MONTH)';
-    if (timeframeOption === '7') return 'RECORDS OLDER THAN 7 DAYS (1 WEEK)';
-    return `RECORDS OLDER THAN CONFIGURED POLICY (${retentionDays} DAYS / ~3 MONTHS)`;
+    if (timeframeOption === 'all') return 'ALL LOGS (COMPLETE WIPE)';
+    if (timeframeOption === '30') return 'OLDER THAN 30 DAYS';
+    if (timeframeOption === '7') return 'OLDER THAN 7 DAYS';
+    return `OLDER THAN POLICY (${retentionDays} DAYS)`;
   }, [timeframeOption, retentionDays]);
 
   const recordEstimate = useMemo(() => {
-    if (selectedTargetId === 'all') {
-      return monitoringStorageStats?.totalRecords || 0;
-    }
-    const devStat = monitoringStorageStats?.devices.find((d) => d.deviceId === selectedTargetId);
-    return devStat ? devStat.recordCount : 0;
+    if (selectedTargetId === 'all') return monitoringStorageStats?.totalRecords || 0;
+    return monitoringStorageStats?.devices.find((d) => d.deviceId === selectedTargetId)?.recordCount || 0;
   }, [selectedTargetId, monitoringStorageStats]);
 
   const handleExecutePurge = async () => {
     setIsExecuting(true);
     try {
-      const olderThan = getOlderThanDays();
       const result = await purgeGlobalLogs({
         deviceId: selectedTargetId !== 'all' ? selectedTargetId : undefined,
-        olderThanDays: olderThan
+        olderThanDays: getOlderThanDays()
       });
-
-      setStatusFeedback(result.message);
+      setFeedback({ ok: result.success !== false, text: result.message });
       setIsConfirmModalOpen(false);
-      setTimeout(() => setStatusFeedback(null), 9000);
-    } catch (err: any) {
-      setStatusFeedback(`Execution Failed: ${err?.message || 'Server communication error'}`);
+    } catch (err) {
+      // keep the modal open on failure so the operator can retry; show the error in the banner
+      setFeedback({ ok: false, text: `Purge failed: ${errMsg(err, 'server communication error')}` });
     } finally {
       setIsExecuting(false);
     }
   };
 
+  // auto-dismiss successes only
+  React.useEffect(() => {
+    if (!feedback?.ok) return;
+    const t = window.setTimeout(() => setFeedback(null), 9000);
+    return () => window.clearTimeout(t);
+  }, [feedback]);
+
   const handleQuickDevicePurge = (devId: string) => {
     setSelectedTargetId(devId);
-    setTimeframeOption('0'); // All records for that device
+    setTimeframeOption('all'); // wipe every record for that device
     setIsConfirmModalOpen(true);
   };
 
-  const calculateDaysAgo = (isoDate: string | null): string => {
-    if (!isoDate) return 'No records stored';
-    const diffMs = Date.now() - new Date(isoDate).getTime();
-    const days = Math.floor(diffMs / 86400000);
-    return `${days} days ago (${isoDate.slice(0, 10)})`;
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await refreshMonitoringStats();
+    setRefreshing(false);
+  };
+
+  const daysAgo = (iso: string | null): string => {
+    if (!iso) return 'No records stored';
+    const t = new Date(iso).getTime();
+    if (Number.isNaN(t)) return '—';
+    return `${Math.max(0, Math.floor((Date.now() - t) / 86400000))} days ago`;
   };
 
   return (
-    <div className="bg-cyber-card/90 rounded-lg p-5 border border-cyber-border/90 space-y-5">
-      {/* Header & Retention Policy Badge */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-800">
-        <div>
-          <div className="flex items-center space-x-2">
-            <Database className="w-4 h-4 text-cyber-cyan" />
-            <span className="font-hud font-extrabold text-sm tracking-wider text-white">
-              DATA RETENTION & STORAGE MANAGEMENT // DB PURGE ENGINE
-            </span>
-          </div>
-          <p className="text-xs font-mono text-slate-400 mt-1">
-            Configure automated DB retention cycles and trigger on-demand cleanup jobs across devices.
-          </p>
-        </div>
-
-        <div className="flex items-center space-x-2">
-          {/* Active Retention Policy Chip */}
-          <button
-            onClick={() => setActiveTab('configs')}
-            title="Click to modify DATA_RETENTION_DAYS in Config Matrix"
-            className="flex items-center space-x-1.5 px-3 py-1.5 rounded bg-cyber-cyan/10 border border-cyber-cyan/40 text-cyber-cyan hover:bg-cyber-cyan/20 transition-all text-xs font-mono group"
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>POLICY: {retentionDays} DAYS (3 MO)</span>
-            <ExternalLink className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
+    <Panel
+      title="DATA RETENTION & PURGE ENGINE"
+      icon={<Database className="w-4 h-4" />}
+      tone="cyan"
+      actions={
+        <>
+          <button type="button" onClick={() => setActiveTab('configs')} className="cp-tag hover:brightness-125 cursor-pointer min-h-8" data-tone="cyan" title="Edit DATA_RETENTION_DAYS in Config Matrix">
+            <Clock className="w-3 h-3" aria-hidden /> Policy: {retentionDays}d ({humanSpan(retentionDays)}) <ExternalLink className="w-3 h-3" aria-hidden />
           </button>
-
-          <TacticalButton
-            size="sm"
-            variant="outline"
-            onClick={refreshMonitoringStats}
-            title="Refresh database retention metrics"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </TacticalButton>
-        </div>
-      </div>
-
-      {/* Success / Error Feedback Banner */}
-      {statusFeedback && (
-        <div className="p-3 bg-cyber-green/15 border border-cyber-green/50 rounded flex items-center justify-between text-cyber-green text-xs font-mono animate-fadeIn">
-          <div className="flex items-center space-x-2">
-            <CheckCircle className="w-4 h-4 flex-shrink-0" />
-            <span>{statusFeedback}</span>
+          <button type="button" className="cp-btn" data-tone="ghost" data-size="icon" onClick={handleRefresh} aria-label="Refresh retention metrics" disabled={refreshing}>
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          </button>
+        </>
+      }
+      bodyClassName="space-y-5"
+    >
+      {feedback && (
+        <div
+          role={feedback.ok ? 'status' : 'alert'}
+          className={`p-3 border rounded-sm flex items-start justify-between gap-3 text-xs animate-fadeIn ${
+            feedback.ok ? 'bg-cyber-green/10 border-cyber-green/50 text-cyber-green' : 'bg-cyber-red/10 border-cyber-red/50 text-cyber-red'
+          }`}
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            {feedback.ok ? <CheckCircle2 className="w-4 h-4 flex-none" aria-hidden /> : <XCircle className="w-4 h-4 flex-none" aria-hidden />}
+            <span className="break-words">{feedback.text}</span>
           </div>
-          <button
-            onClick={() => setStatusFeedback(null)}
-            className="text-slate-400 hover:text-white ml-2 text-xs"
-          >
-            ✕
+          <button type="button" onClick={() => setFeedback(null)} className="text-cyber-mu hover:text-white -m-2 p-2" aria-label="Dismiss message">
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Live Retention Storage Stat Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+        <StatCard label="RETAINED LOGS" value={formatNumber(monitoringStorageStats?.totalRecords || 0)} subValue="in DB" icon={<HardDrive className="w-4 h-4" />} variant="cyan" />
+        <StatCard label="POLICY" value={`${retentionDays}d`} subValue={humanSpan(retentionDays)} icon={<Clock className="w-4 h-4" />} variant="green" />
         <StatCard
-          label="TOTAL RETAINED LOGS"
-          value={formatNumber(monitoringStorageStats?.totalRecords || 0)}
-          subValue="IN DB QUERYLOG TABLE"
-          icon={<HardDrive />}
-          variant="cyan"
-        />
-
-        <StatCard
-          label="RETENTION POLICY"
-          value={`${retentionDays} DAYS`}
-          subValue="DEFAULT 3 MONTHS (EDITABLE)"
-          icon={<Clock />}
-          variant="green"
-        />
-
-        <StatCard
-          label="EXPIRED RECORDS"
+          label="EXPIRED"
           value={formatNumber(monitoringStorageStats?.expiredRecordsCount || 0)}
-          subValue={`OLDER THAN ${retentionDays} DAYS`}
-          icon={<AlertTriangle />}
+          subValue={`> ${retentionDays} days`}
+          icon={<AlertTriangle className="w-4 h-4" />}
           variant={monitoringStorageStats?.expiredRecordsCount ? 'danger' : 'green'}
         />
-
         <StatCard
-          label="OLDEST STORED RECORD"
+          label="OLDEST RECORD"
           value={monitoringStorageStats?.oldestRecord ? monitoringStorageStats.oldestRecord.slice(0, 10) : 'N/A'}
-          subValue={calculateDaysAgo(monitoringStorageStats?.oldestRecord || null)}
-          icon={<Server />}
+          subValue={daysAgo(monitoringStorageStats?.oldestRecord || null)}
+          icon={<Server className="w-4 h-4" />}
           variant="cyan"
         />
       </div>
 
-      {/* Interactive Cleanup Job Console */}
-      <div className="p-4 bg-black/50 border border-slate-800 rounded-lg space-y-4">
-        <div className="flex items-center justify-between">
-          <h4 className="font-hud font-bold text-xs tracking-wider text-cyber-danger flex items-center">
-            <ShieldAlert className="w-4 h-4 mr-2" />
-            TARGETED RETENTION PURGE RUNNER
-          </h4>
-          <span className="text-[11px] font-mono text-slate-500">
-            Select device scope and retention horizon to execute job
-          </span>
-        </div>
+      <div data-tone="red" className="p-4 bg-black/30 border border-cyber-red/25 rounded-sm space-y-4">
+        <h3 className="font-hud font-bold text-xs tracking-[0.16em] text-cyber-red flex items-center gap-2">
+          <ShieldAlert className="w-4 h-4" aria-hidden /> TARGETED PURGE RUNNER
+        </h3>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-          {/* Device Search & Selection */}
-          <div className="md:col-span-5 space-y-1.5">
-            <label className="text-[11px] font-mono text-slate-400 flex items-center justify-between">
-              <span>TARGET DEVICE FILTER:</span>
-              <span className="text-[10px] text-cyber-cyan">{filteredDevices.length} available</span>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+          <div className="lg:col-span-5 space-y-2">
+            <label htmlFor="purge-search" className="cp-label flex justify-between">
+              <span>Target device</span>
+              <span className="text-cyber-cyan normal-case tracking-normal">{filteredDevices.length} available</span>
             </label>
             <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-3 text-slate-500" />
-              <input
-                type="text"
-                placeholder="Search device by name or IP..."
-                value={deviceSearchQuery}
-                onChange={(e) => setDeviceSearchQuery(e.target.value)}
-                className="w-full bg-slate-900/90 border border-slate-700 rounded pl-8 pr-3 py-2 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-cyber-cyan"
-              />
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-cyber-mu pointer-events-none" aria-hidden />
+              <input id="purge-search" type="search" placeholder="Search name or IP…" value={deviceSearchQuery} onChange={(e) => setDeviceSearchQuery(e.target.value)} className="cp-input !pl-9" />
             </div>
-
-            {/* Device Dropdown Selector */}
-            <select
-              value={selectedTargetId}
-              onChange={(e) => setSelectedTargetId(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-xs font-mono text-white focus:outline-none focus:border-cyber-cyan mt-1"
-            >
-              <option value="all">⚡ ALL CONNECTED DEVICES (GLOBAL SWEEP)</option>
-              {filteredDevices.map((d) => {
+            <select value={selectedTargetId} onChange={(e) => setSelectedTargetId(e.target.value)} className="cp-input" aria-label="Purge target">
+              <option value="all">⚡ ALL DEVICES (GLOBAL SWEEP)</option>
+              {selectableDevices.map((d) => {
                 const count = monitoringStorageStats?.devices.find((s) => s.deviceId === d.id)?.recordCount || 0;
                 return (
                   <option key={d.id} value={d.id}>
@@ -249,92 +187,64 @@ export const GlobalRetentionControl: React.FC = () => {
             </select>
           </div>
 
-          {/* Retention Timeframe Action Selector */}
-          <div className="md:col-span-4 space-y-1.5">
-            <label className="text-[11px] font-mono text-slate-400">
-              RETENTION HORIZON / EXPIRY:
+          <div className="lg:col-span-4 space-y-2">
+            <label htmlFor="purge-horizon" className="cp-label block">
+              Retention horizon
             </label>
-            <select
-              value={timeframeOption}
-              onChange={(e) => setTimeframeOption(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-xs font-mono text-white focus:outline-none focus:border-cyber-cyan"
-            >
-              <option value="policy">
-                Older than Configured Retention ({retentionDays} Days) [Default]
-              </option>
-              <option value="30">Older than 30 Days (1 Month)</option>
-              <option value="7">Older than 7 Days (1 Week)</option>
-              <option value="all">⚠️ PURGE ALL DATA (Complete Wipe for Target)</option>
+            <select id="purge-horizon" value={timeframeOption} onChange={(e) => setTimeframeOption(e.target.value as Timeframe)} className="cp-input">
+              <option value="policy">Older than policy ({retentionDays} days) — default</option>
+              <option value="30">Older than 30 days</option>
+              <option value="7">Older than 7 days</option>
+              <option value="all">⚠ PURGE ALL DATA for target</option>
             </select>
           </div>
 
-          {/* Execution Button */}
-          <div className="md:col-span-3">
-            <TacticalButton
-              variant="danger"
-              size="md"
-              className="w-full py-2.5 shadow-[0_0_15px_rgba(255,0,85,0.3)] flex items-center justify-center font-bold"
-              onClick={() => setIsConfirmModalOpen(true)}
-            >
-              <Trash2 className="w-4 h-4 mr-2" />
-              EXECUTE PURGE JOB
-            </TacticalButton>
+          <div className="lg:col-span-3">
+            <button type="button" className="cp-btn w-full" data-tone="red" onClick={() => setIsConfirmModalOpen(true)}>
+              <Trash2 className="w-4 h-4" aria-hidden /> Execute purge
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Per-Device Storage Breakdown Matrix */}
       <div className="space-y-2">
-        <h4 className="font-hud font-bold text-xs tracking-wider text-slate-300 flex items-center">
-          <HardDrive className="w-3.5 h-3.5 mr-2 text-cyber-cyan" />
-          DEVICE RETENTION STORAGE BREAKDOWN
-        </h4>
+        <h3 className="cp-label flex items-center gap-2 !text-cyber-ink">
+          <HardDrive className="w-3.5 h-3.5 text-cyber-cyan" aria-hidden /> Device storage breakdown
+        </h3>
 
-        <div className="overflow-x-auto border border-slate-800 rounded-lg">
-          <table className="w-full text-left font-mono text-xs">
-            <thead className="bg-slate-900/90 text-slate-400 uppercase text-[10px] tracking-wider border-b border-slate-800">
+        <div className="overflow-x-auto border border-cyber-line rounded-sm">
+          <table className="cp-table min-w-[560px]">
+            <thead>
               <tr>
-                <th className="py-2.5 px-3">Device Name</th>
-                <th className="py-2.5 px-3">Assigned IP</th>
-                <th className="py-2.5 px-3">Retained Logs</th>
-                <th className="py-2.5 px-3">Storage Status</th>
-                <th className="py-2.5 px-3 text-right">Quick Action</th>
+                <th>Device</th>
+                <th>IP</th>
+                <th>Retained logs</th>
+                <th>Policy</th>
+                <th className="text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60 bg-black/30">
+            <tbody>
               {(monitoringStorageStats?.devices || []).map((devStat) => (
-                <tr key={devStat.deviceId} className="hover:bg-slate-900/40 transition-colors">
-                  <td className="py-2 px-3 font-semibold text-white">
-                    {devStat.deviceName}
-                  </td>
-                  <td className="py-2 px-3 text-slate-400">
-                    {devStat.clientIp}
-                  </td>
-                  <td className="py-2 px-3 font-bold text-cyber-cyan">
-                    {formatNumber(devStat.recordCount)} records
-                  </td>
-                  <td className="py-2 px-3">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-cyber-green/10 text-cyber-green border border-cyber-green/30">
-                      RETAINED &bull; 3 MO POLICY
+                <tr key={devStat.deviceId}>
+                  <td className="font-semibold text-white">{devStat.deviceName}</td>
+                  <td className="text-cyber-mu">{devStat.clientIp}</td>
+                  <td className="font-bold text-cyber-cyan tabular">{formatNumber(devStat.recordCount)}</td>
+                  <td>
+                    <span className="cp-tag" data-tone="green">
+                      Retained · {retentionDays}d
                     </span>
                   </td>
-                  <td className="py-2 px-3 text-right">
-                    <TacticalButton
-                      size="sm"
-                      variant="outline"
-                      className="text-[10px] py-1 border-cyber-danger/40 text-cyber-danger hover:bg-cyber-danger/10"
-                      onClick={() => handleQuickDevicePurge(devStat.deviceId)}
-                    >
-                      <Trash2 className="w-3 h-3 mr-1" />
-                      DROP DATA
-                    </TacticalButton>
+                  <td className="text-right">
+                    <button type="button" className="cp-btn" data-tone="red" data-size="sm" onClick={() => handleQuickDevicePurge(devStat.deviceId)} aria-label={`Drop all data for ${devStat.deviceName}`}>
+                      <Trash2 className="w-3 h-3" aria-hidden /> Drop data
+                    </button>
                   </td>
                 </tr>
               ))}
               {(monitoringStorageStats?.devices || []).length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-4 text-center text-slate-500 font-mono text-xs">
-                    No device storage records found in database tables.
+                  <td colSpan={5} className="py-6 text-center text-cyber-mu">
+                    No device storage records found.
                   </td>
                 </tr>
               )}
@@ -343,7 +253,6 @@ export const GlobalRetentionControl: React.FC = () => {
         </div>
       </div>
 
-      {/* Confirmation Modal */}
       <PurgeConfirmModal
         isOpen={isConfirmModalOpen}
         onClose={() => setIsConfirmModalOpen(false)}
@@ -354,6 +263,6 @@ export const GlobalRetentionControl: React.FC = () => {
         isExecuting={isExecuting}
         recordEstimate={recordEstimate}
       />
-    </div>
+    </Panel>
   );
 };

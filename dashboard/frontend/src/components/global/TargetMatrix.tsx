@@ -1,181 +1,148 @@
 import React, { useState } from 'react';
-import {
-  Shield,
-  Flame,
-  Instagram,
-  Youtube,
-  Ban,
-  Gamepad2,
-  Skull,
-  EyeOff,
-  Plus,
-  Trash2,
-  Globe
-} from 'lucide-react';
+import { Plus, Trash2, Globe, Crosshair } from 'lucide-react';
 import { useDashboard } from '../../context/DashboardContext.js';
-import { TacticalButton } from '../common/TacticalButton.js';
+import { Panel } from '../common/Panel.js';
+import { ServiceMono } from '../common/ServiceMono.js';
+import { SERVICES } from '../../lib/services.js';
+import { cn } from '../../lib/utils.js';
 
-interface ServiceItem {
-  id: string;
-  name: string;
-  category: string;
-  icon: React.ReactNode;
-}
+const DOMAIN_RE = /^(?=.{1,253}$)(?!-)([a-z0-9-]{1,63}(?<!-)\.)+[a-z]{2,63}$/;
 
-const GLOBAL_SERVICES: ServiceItem[] = [
-  { id: 'tiktok', name: 'TikTok', category: 'Distraction', icon: <Flame className="w-4 h-4 text-[#ff0050]" /> },
-  { id: 'instagram', name: 'Instagram', category: 'Social Feed', icon: <Instagram className="w-4 h-4 text-[#e1306c]" /> },
-  { id: 'youtube', name: 'YouTube Shorts', category: 'Video Stream', icon: <Youtube className="w-4 h-4 text-[#ff0000]" /> },
-  { id: 'facebook', name: 'Facebook & Meta', category: 'Social Network', icon: <Shield className="w-4 h-4 text-[#1877f2]" /> },
-  { id: 'adult', name: 'Adult & NSFW', category: 'Safety Protocol', icon: <Ban className="w-4 h-4 text-[#ff0055]" /> },
-  { id: 'gambling', name: 'Gambling & Bets', category: 'Financial Risk', icon: <Skull className="w-4 h-4 text-[#ffaa00]" /> },
-  { id: 'gaming', name: 'Online Gaming', category: 'Bandwidth Drain', icon: <Gamepad2 className="w-4 h-4 text-[#00f3ff]" /> },
-  { id: 'trackers', name: 'Telemetry & Ads', category: 'Privacy Shields', icon: <EyeOff className="w-4 h-4 text-[#00ff88]" /> }
-];
+export const normalizeDomain = (raw: string): string =>
+  raw
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z]+:\/\//, '')
+    .replace(/^www\./, '')
+    .replace(/[/?#:].*$/, '');
 
 export const TargetMatrix: React.FC = () => {
-  const {
-    blockedServices,
-    toggleUniversalService,
-    customWebsites,
-    addUniversalWebsite,
-    removeUniversalWebsite
-  } = useDashboard();
+  const { blockedServices, toggleUniversalService, customWebsites, addUniversalWebsite, removeUniversalWebsite } = useDashboard();
 
   const [newDomain, setNewDomain] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleAddWebsite = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = newDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-    if (!clean) return;
-
+    const clean = normalizeDomain(newDomain);
+    if (!DOMAIN_RE.test(clean)) {
+      setFormError('Enter a valid domain, e.g. reddit.com');
+      return;
+    }
+    if (customWebsites.some((s) => s.domain === clean)) {
+      setFormError(`${clean} is already on the global blocklist`);
+      return;
+    }
+    setFormError(null);
     setSubmitting(true);
-    await addUniversalWebsite(clean);
-    setNewDomain('');
-    setSubmitting(false);
+    try {
+      await addUniversalWebsite(clean);
+      setNewDomain('');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <div className="bg-cyber-card/90 rounded-lg p-4 border border-cyber-border/80 space-y-4">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
-        <div>
-          <h2 className="font-hud font-bold text-sm tracking-wider text-white">
-            UNIVERSAL TARGET MATRIX // GLOBAL ENFORCEMENT
-          </h2>
-          <p className="text-xs font-mono text-slate-400">
-            Rules apply globally to all proxy clients unless an explicit device bypass is granted.
-          </p>
-        </div>
-      </div>
+    <Panel
+      title="UNIVERSAL TARGET MATRIX"
+      icon={<Crosshair className="w-4 h-4" />}
+      actions={<span className="cp-tag" data-tone="red">{blockedServices.length} / {SERVICES.length} blocked</span>}
+      bodyClassName="space-y-4"
+    >
+      <p className="text-xs text-cyber-mu -mt-1">Global enforcement for every proxy client, unless a device has an explicit carrier bypass.</p>
 
-      {/* Preset Service Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        {GLOBAL_SERVICES.map((srv) => {
+        {SERVICES.map((srv) => {
           const isBlocked = blockedServices.includes(srv.id);
-
           return (
-            <div
+            <button
               key={srv.id}
-              className={`p-3 rounded border transition-all duration-200 flex flex-col justify-between ${
+              type="button"
+              onClick={() => toggleUniversalService(srv.id)}
+              aria-pressed={isBlocked}
+              aria-label={`${srv.name}: ${isBlocked ? 'blocked, tap to unrestrict' : 'allowed, tap to restrict'}`}
+              className={cn(
+                'text-left p-3 rounded-sm border transition-all duration-200 flex flex-col gap-2 min-h-[116px]',
                 isBlocked
-                  ? 'bg-cyber-danger/10 border-cyber-danger/60 shadow-[0_0_12px_rgba(255,0,85,0.2)]'
-                  : 'bg-slate-900/40 border-slate-800 hover:border-slate-700'
-              }`}
+                  ? 'bg-cyber-red/10 border-cyber-red/60 shadow-[0_0_14px_rgba(255,74,104,0.18)]'
+                  : 'bg-cyber-card/60 border-cyber-line hover:border-cyber-cyan/50'
+              )}
             >
-              <div className="flex items-center justify-between mb-2">
-                <span className="p-1.5 rounded bg-black/40">{srv.icon}</span>
-                <span
-                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
-                    isBlocked
-                      ? 'bg-cyber-danger text-white font-bold'
-                      : 'bg-slate-800 text-slate-400'
-                  }`}
-                >
-                  {isBlocked ? 'BLOCKED' : 'PASS'}
+              <div className="flex items-center justify-between">
+                <ServiceMono service={srv} />
+                <span className="cp-tag" data-tone={isBlocked ? 'red' : undefined}>
+                  {isBlocked ? 'Blocked' : 'Pass'}
                 </span>
               </div>
-
-              <div>
-                <div className="font-hud font-semibold text-xs text-white truncate">
-                  {srv.name}
-                </div>
-                <div className="text-[10px] font-mono text-slate-500 mb-2">
-                  {srv.category}
-                </div>
+              <div className="min-w-0">
+                <div className="font-hud font-bold text-xs text-white truncate">{srv.name}</div>
+                <div className="text-[10px] text-cyber-mu">{srv.category}</div>
               </div>
-
-              <TacticalButton
-                size="sm"
-                variant={isBlocked ? 'danger' : 'outline'}
-                onClick={() => toggleUniversalService(srv.id)}
-                className="w-full text-[10px]"
-              >
-                {isBlocked ? 'UNRESTRICT' : 'RESTRICT'}
-              </TacticalButton>
-            </div>
+            </button>
           );
         })}
       </div>
 
-      {/* Universal Website Block Form & Custom List */}
-      <div className="pt-3 border-t border-slate-800/80">
-        <div className="flex items-center space-x-2 mb-2">
-          <Globe className="w-4 h-4 text-cyber-cyan" />
-          <h3 className="font-hud font-bold text-xs tracking-wider text-white">
-            ADD ARBITRARY DOMAIN / WEBSITE TO GLOBAL BLOCKLIST
-          </h3>
+      <div className="pt-4 border-t border-cyber-line">
+        <div className="flex items-center gap-2 mb-2">
+          <Globe className="w-4 h-4 text-cyber-cyan" aria-hidden />
+          <h3 className="cp-label !text-cyber-ink">Add arbitrary domain to global blocklist</h3>
         </div>
 
-        <form onSubmit={handleAddWebsite} className="flex gap-2 mb-3">
-          <input
-            type="text"
-            required
-            placeholder="e.g. reddit.com, twitter.com, steamcommunity.com..."
-            value={newDomain}
-            onChange={(e) => setNewDomain(e.target.value)}
-            className="flex-1 bg-black/50 border border-slate-700 focus:border-cyber-cyan text-cyber-cyan px-3 py-2 rounded text-xs font-mono outline-none placeholder:text-slate-600 transition-colors"
-          />
-          <TacticalButton
-            type="submit"
-            size="sm"
-            variant="danger"
-            disabled={submitting}
-          >
-            <Plus className="w-3.5 h-3.5 mr-1" />
-            BLOCK GLOBALLY
-          </TacticalButton>
+        <form onSubmit={handleAddWebsite} className="flex flex-col sm:flex-row gap-2" noValidate>
+          <div className="flex-1 min-w-0">
+            <input
+              type="text"
+              inputMode="url"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="reddit.com, steamcommunity.com…"
+              value={newDomain}
+              onChange={(e) => {
+                setNewDomain(e.target.value);
+                if (formError) setFormError(null);
+              }}
+              aria-invalid={Boolean(formError)}
+              aria-describedby={formError ? 'domain-err' : undefined}
+              aria-label="Domain to block globally"
+              className="cp-input"
+            />
+            {formError && (
+              <p id="domain-err" role="alert" className="text-[11px] text-cyber-red mt-1.5">
+                {formError}
+              </p>
+            )}
+          </div>
+          <button type="submit" disabled={submitting || !newDomain.trim()} className="cp-btn" data-tone="red">
+            <Plus className="w-3.5 h-3.5" aria-hidden /> Block globally
+          </button>
         </form>
 
-        {/* List of Custom Added Blocked Websites */}
         {customWebsites.length > 0 && (
-          <div className="bg-black/40 rounded p-2.5 border border-slate-800/80">
-            <span className="block text-[10px] font-mono text-slate-400 uppercase tracking-wider mb-2">
-              Active Global Custom Website Rules ({customWebsites.length})
-            </span>
-            <div className="flex flex-wrap gap-2">
+          <div className="mt-3 bg-black/30 rounded-sm p-3 border border-cyber-line">
+            <span className="cp-label block mb-2">Active global custom rules ({customWebsites.length})</span>
+            <ul className="flex flex-wrap gap-2">
               {customWebsites.map((site) => (
-                <span
-                  key={site.domain}
-                  className="inline-flex items-center space-x-2 px-2.5 py-1 rounded bg-cyber-danger/10 border border-cyber-danger/40 text-cyber-danger text-xs font-mono shadow-[0_0_8px_rgba(255,0,85,0.2)]"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-cyber-danger animate-pulse" />
-                  <span className="font-bold">{site.domain}</span>
+                <li key={site.domain} className="cp-tag !normal-case !tracking-normal !text-xs !py-1" data-tone="red">
+                  <span className="cp-led !w-1.5 !h-1.5 animate-led" data-tone="red" aria-hidden />
+                  <span className="font-bold break-all">{site.domain}</span>
                   <button
                     type="button"
                     onClick={() => removeUniversalWebsite(site.domain)}
-                    className="hover:text-white transition-colors"
-                    title="Remove global restriction"
+                    className="-m-2 p-2 text-cyber-mu hover:text-white"
+                    aria-label={`Remove ${site.domain} from global blocklist`}
                   >
-                    <Trash2 className="w-3 h-3 text-slate-400 hover:text-white" />
+                    <Trash2 className="w-3 h-3" />
                   </button>
-                </span>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
         )}
       </div>
-    </div>
+    </Panel>
   );
 };

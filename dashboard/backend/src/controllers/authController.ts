@@ -1,16 +1,25 @@
 import { Request, Response } from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { config } from '../config/index.js';
 import { UserModel } from '../db/models/User.js';
 import { isDbConnected } from '../db/connection.js';
 import { AuthRequest } from '../middleware/authMiddleware.js';
+import { recordLoginFailure, clearLoginFailures } from '../middleware/loginRateLimit.js';
+
+/** Constant-time string compare (hashes first so differing lengths don't leak). */
+const safeEqual = (a: string, b: string): boolean => {
+  const ha = crypto.createHash('sha256').update(a).digest();
+  const hb = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(ha, hb);
+};
 
 export class AuthController {
   public static async login(req: Request, res: Response): Promise<void> {
     try {
-      const { username, password } = req.body;
-      if (!username || !password) {
+      const { username, password } = req.body ?? {};
+      if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
         res.status(400).json({ error: 'Username/ID and password are required' });
         return;
       }
@@ -31,16 +40,20 @@ export class AuthController {
 
       // Check against configured environment fallback credentials
       if (!authenticated) {
-        if (username === config.adminUser && password === config.adminPassword) {
+        const userOk = safeEqual(username, config.adminUser);
+        const passOk = safeEqual(password, config.adminPassword);
+        if (userOk && passOk) {
           authenticated = true;
           userRole = 'operator';
         }
       }
 
       if (!authenticated) {
+        recordLoginFailure(req);
         res.status(401).json({ error: 'Invalid Operator ID or Access Key' });
         return;
       }
+      clearLoginFailures(req);
 
       const token = jwt.sign(
         { username, role: userRole },

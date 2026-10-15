@@ -3,11 +3,14 @@ import { AdGuardService } from '../services/adguardService.js';
 import { DeviceService } from '../services/deviceService.js';
 import { GlobalRuleModel } from '../db/models/GlobalRule.js';
 import { isDbConnected } from '../db/connection.js';
+import { RuleSyncService } from '../services/ruleSyncService.js';
+
+const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/;
 
 export class RulesController {
   public static async getBlockedServices(_req: Request, res: Response): Promise<void> {
     try {
-      const services = await AdGuardService.getBlockedServices();
+      const { data: services } = await AdGuardService.getBlockedServices();
       let customRules: Array<{ domain: string; name?: string; category: string; enabled: boolean }> = [];
 
       if (isDbConnected()) {
@@ -40,7 +43,15 @@ export class RulesController {
         res.status(400).json({ error: 'Services must be an array of service identifiers' });
         return;
       }
+      if (!services.every((s: unknown) => typeof s === 'string' && /^[a-z0-9_]{1,40}$/.test(s))) {
+        res.status(400).json({ error: 'Invalid service identifier' });
+        return;
+      }
       const success = await AdGuardService.setBlockedServices(services);
+      if (!success) {
+        res.status(502).json({ success: false, error: 'AdGuard Home did not accept the update' });
+        return;
+      }
       res.json({
         success,
         services,
@@ -54,20 +65,30 @@ export class RulesController {
   public static async addUniversalWebsite(req: Request, res: Response): Promise<void> {
     try {
       const { domain, name, category = 'Custom Domain' } = req.body;
-      const cleanDomain = String(domain || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+      const cleanDomain = String(domain || '')
+        .trim()
+        .toLowerCase()
+        .replace(/^[a-z]+:\/\//, '')
+        .replace(/^www\./, '')
+        .replace(/[/?#:].*$/, '');
 
-      if (!cleanDomain) {
-        res.status(400).json({ error: 'Valid domain name is required' });
+      if (!DOMAIN_RE.test(cleanDomain)) {
+        res.status(400).json({ error: 'Valid domain name is required (e.g. reddit.com)' });
         return;
       }
 
-      if (isDbConnected()) {
-        await GlobalRuleModel.findOneAndUpdate(
-          { domain: cleanDomain },
-          { domain: cleanDomain, name: name || cleanDomain, category, enabled: true },
-          { upsert: true, new: true }
-        );
+      if (!isDbConnected()) {
+        // used to answer "success" while silently storing nothing
+        res.status(503).json({ error: 'Database unavailable – global custom domains cannot be saved right now' });
+        return;
       }
+
+      await GlobalRuleModel.findOneAndUpdate(
+        { domain: cleanDomain },
+        { domain: cleanDomain, name: String(name || cleanDomain).slice(0, 100), category: String(category).slice(0, 50), enabled: true },
+        { upsert: true, new: true }
+      );
+      RuleSyncService.syncSoon();
 
       res.json({
         success: true,
@@ -87,6 +108,7 @@ export class RulesController {
 
       if (isDbConnected()) {
         await GlobalRuleModel.findOneAndDelete({ domain: cleanDomain });
+        RuleSyncService.syncSoon();
       }
 
       res.json({
@@ -110,11 +132,23 @@ export class RulesController {
         return;
       }
 
+      const validList = (v: unknown, max: number): v is string[] =>
+        Array.isArray(v) && v.length <= max && v.every((x) => typeof x === 'string' && x.length <= 253);
+      if ((blockedServices !== undefined && !validList(blockedServices, 50)) || (customRules !== undefined && !validList(customRules, 500))) {
+        res.status(400).json({ error: 'blockedServices / customRules must be arrays of strings' });
+        return;
+      }
+      if (Array.isArray(customRules) && !customRules.every((d: string) => DOMAIN_RE.test(d))) {
+        res.status(400).json({ error: 'customRules must contain valid domain names' });
+        return;
+      }
+
       const updated = await DeviceService.update(deviceId, {
         blockedServices: Array.isArray(blockedServices) ? blockedServices : device.blockedServices,
         customRules: Array.isArray(customRules) ? customRules : device.customRules
       });
 
+      RuleSyncService.syncSoon();
       res.json({
         success: true,
         device: updated,
