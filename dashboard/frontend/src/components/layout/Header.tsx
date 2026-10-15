@@ -211,7 +211,11 @@ export const Header: React.FC<HeaderProps> = ({ onToggleCli, isCliOpen }) => {
         {!error && demo && (
           <div role="status" className="bg-cyber-amber/10 border-t border-cyber-amber/40 text-cyber-amber text-[11px] px-3 py-1.5 flex items-center justify-center gap-2 text-center">
             <Radiation className="w-3.5 h-3.5 flex-none" aria-hidden />
-            AdGuard Home is unreachable — query stats and the live stream are unavailable
+            {{
+              auth: 'AdGuard rejected the login — set ADGUARD_USER / ADGUARD_PASS in .env to your AdGuard credentials and restart the panel',
+              setup: 'AdGuard Home is not set up yet — finish its setup wizard (http://<server>:3000) or wait for auto-setup',
+              unreachable: 'AdGuard Home is unreachable — check that the adguardhome container is running'
+            }[telemetry?.adguardIssue || 'unreachable']}
           </div>
         )}
         {killed && (

@@ -58,6 +58,7 @@ export interface TelemetryData {
   timestamp: string;
   /** 'offline' means AdGuard is unreachable; numbers are zero/empty, never simulated. */
   dataSource?: 'live' | 'offline';
+  adguardIssue?: 'unreachable' | 'auth' | 'setup' | null;
 }
 
 export interface QueryLogEntry {

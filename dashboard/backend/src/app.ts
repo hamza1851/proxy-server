@@ -8,6 +8,7 @@ import { SplashController } from './controllers/splashController.js';
 import { authMiddleware } from './middleware/authMiddleware.js';
 import { connectDatabase } from './db/connection.js';
 import { CleanupService } from './services/cleanupService.js';
+import { AdGuardService } from './services/adguardService.js';
 import { RuleSyncService } from './services/ruleSyncService.js';
 
 export const app = express();
@@ -25,6 +26,8 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+AdGuardService.ensureSetup().catch(() => {});
 
 // Initialize MongoDB Connection (resilient with local fallback)
 connectDatabase()

@@ -35,7 +35,8 @@ export class TelemetryController {
         activeDevicesCount: devices.filter((d) => d.status === 'online').length,
         totalDevicesCount: devices.length,
         timestamp: new Date().toISOString(),
-        dataSource: statsLive ? 'live' : 'offline'
+        dataSource: statsLive ? 'live' : 'offline',
+        adguardIssue: statsLive ? null : AdGuardService.issue
       });
     } catch (err) {
       console.error('[TelemetryController] Error:', err);
