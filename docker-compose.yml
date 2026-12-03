@@ -14,6 +14,8 @@ services:
     volumes:
       - ./adguard-work:/opt/adguardhome/work
       - ./adguard-conf:/opt/adguardhome/conf
+      # TLS certificate for encrypted DNS (dns.<domain> + *.dns.<domain>), copied here by the host's certbot deploy hook
+      - ./adguard-certs:/opt/adguardhome/certs:ro
     networks:
       proxy_net:
         ipv4_address: 10.2.0.100
@@ -23,6 +25,11 @@ services:
       # so the server is never an open public resolver.
       - "127.0.0.1:${ADGUARD_WIZARD_PORT:-3000}:3000/tcp"
       - "127.0.0.1:${ADGUARD_WEB_PORT:-8080}:80/tcp"
+      # No-app devices: Android "Private DNS" (DNS-over-TLS). Only ClientIDs on AdGuard's allowed list get answers,
+      # so this is not an open resolver. Rootless Docker needs net.ipv4.ip_unprivileged_port_start<=853 on the host.
+      - "853:853/tcp"
+      # iPhone profiles (DNS-over-HTTPS): localhost only, the host's reverse proxy exposes just /dns-query
+      - "127.0.0.1:8453:443/tcp"
 
   wg-easy:
     image: ghcr.io/wg-easy/wg-easy:14

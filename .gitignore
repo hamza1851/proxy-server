@@ -7,6 +7,7 @@ wireguard-data/
 # AdGuard Home configuration and database/work files
 adguard-work/
 adguard-conf/
+adguard-certs/
 
 # Caddy certificates / local CA
 caddy-data/
