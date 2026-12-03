@@ -44,7 +44,7 @@ const DEFAULT_CONFIGS: ConfigDTO[] = [
     'Works for plain http:// sites. https:// sites show the browser\'s certificate warning instead of the block screen (no one can serve a valid certificate for domains they do not own) — the site is still blocked.'),
   def('BLOCK_PAGE_IP', '10.2.0.50', 'DNS',
     'IP address AdGuard returns for blocked domains (must serve the block page on port 80).',
-    'Keep 10.2.0.50 (the god-panel container). Only change it if you moved the panel to another address on the proxy network.'),
+    'WireGuard only: keep 10.2.0.50 (the god-panel container). With no-app (Private DNS) devices: set the VPS public IP and have the host web server on port 80 proxy to 127.0.0.1:BLOCK_PAGE_PORT (default 8088), which works for WireGuard devices too.'),
   def('DNS_DOMAIN', '', 'DNS',
     'Hostname of the DNS-over-TLS / DNS-over-HTTPS endpoint used by no-app (Private DNS) devices. Empty = no-app devices are disabled.',
     'e.g. dns.example.com. Needs a certificate for it and *.dns.example.com in AdGuard (DoT on port 853, DoH at /dns-query). Android uses <device>.dns.example.com as its Private DNS hostname.'),

@@ -116,7 +116,10 @@ services:
     networks:
       proxy_net:
         ipv4_address: 10.2.0.50
-    # no published ports: the panel is only reachable through the Caddy HTTPS proxy below
+    # The panel itself is only reachable through the Caddy HTTPS proxy below. Only the block page (port 80) is
+    # published on localhost, so a host web server can serve it to no-app (Private DNS) devices that cannot reach 10.2.0.50.
+    ports:
+      - "127.0.0.1:${BLOCK_PAGE_PORT:-8088}:80/tcp"
     depends_on:
       - adguardhome
       - wg-easy
