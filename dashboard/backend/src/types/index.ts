@@ -14,9 +14,14 @@ export interface CurfewConfig {
   manualFreezeUntil: string | null;
 }
 
+/** 'wireguard' = WireGuard app peer; 'dns' = no-app device using Android Private DNS / an iOS DNS profile. */
+export type DeviceKind = 'wireguard' | 'dns';
+
 export interface Device {
   id: string;
+  kind: DeviceKind;
   name: string;
+  /** How AdGuard identifies the device: its WireGuard tunnel IP, or its ClientID for kind 'dns'. */
   ip: string;
   mac: string;
   os: string;
@@ -44,6 +49,7 @@ export interface SystemMetrics {
 export interface QueryLogEntry {
   id: string;
   time: string;
+  /** Client IP, or the ClientID for DNS-over-TLS/HTTPS queries (matches Device.ip). */
   clientIp: string;
   clientName: string;
   question: string;

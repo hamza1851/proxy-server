@@ -3,6 +3,10 @@ import { DeviceService } from '../services/deviceService.js';
 import { AdGuardService } from '../services/adguardService.js';
 import { WgEasyService } from '../services/wgEasyService.js';
 import { RuleSyncService } from '../services/ruleSyncService.js';
+import { ConfigService } from '../services/configService.js';
+import { buildDnsSetup } from '../services/dnsDevice.js';
+
+const NO_DNS_DOMAIN = 'Set DNS_DOMAIN in Settings (e.g. dns.example.com) before adding no-app devices';
 
 export class DevicesController {
   public static async getAll(_req: Request, res: Response): Promise<void> {
@@ -46,6 +50,24 @@ export class DevicesController {
       res.status(400).json({ error: 'Name must be 1–40 characters (letters, digits, space, . _ - \')' });
       return;
     }
+    if (req.body?.kind === 'dns') {
+      if (!(await ConfigService.getValue('DNS_DOMAIN'))) {
+        res.status(409).json({ error: NO_DNS_DOMAIN });
+        return;
+      }
+      try {
+        const device = await DeviceService.createDnsDevice(name);
+        if (!device) {
+          res.status(409).json({ error: `A device named "${name}" already exists` });
+          return;
+        }
+        RuleSyncService.syncSoon();
+        res.status(201).json({ success: true, id: device.id, message: `Device "${name}" created` });
+      } catch {
+        res.status(500).json({ error: 'Could not save device' });
+      }
+      return;
+    }
     try {
       const id = await WgEasyService.createClient(name);
       RuleSyncService.syncSoon();
@@ -62,7 +84,7 @@ export class DevicesController {
         res.status(404).json({ error: 'Device not found' });
         return;
       }
-      await WgEasyService.deleteClient(device.id);
+      if (device.kind !== 'dns') await WgEasyService.deleteClient(device.id);
       await DeviceService.deleteStored(device.id);
       RuleSyncService.syncSoon();
       res.json({ success: true, message: `Device "${device.name}" removed` });
@@ -82,6 +104,26 @@ export class DevicesController {
       res.json({ config: conf });
     } catch (err) {
       res.status(409).json({ error: err instanceof Error ? err.message : 'Cannot build config' });
+    }
+  }
+
+  /** Android Private DNS hostname + iPhone profile for a no-app device. */
+  public static async getDnsSetup(req: Request, res: Response): Promise<void> {
+    try {
+      const device = await DeviceService.getById(req.params.id);
+      if (!device || device.kind !== 'dns') {
+        res.status(404).json({ error: 'No no-app (Private DNS) device with this id' });
+        return;
+      }
+      const dnsDomain = await ConfigService.getValue('DNS_DOMAIN');
+      if (!dnsDomain) {
+        res.status(409).json({ error: NO_DNS_DOMAIN });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(buildDnsSetup(device.name, device.ip, dnsDomain));
+    } catch {
+      res.status(500).json({ error: 'Failed to build DNS setup' });
     }
   }
 
@@ -154,7 +196,7 @@ export class DevicesController {
         return;
       }
 
-      // Real numbers from AdGuard's query log for this client's IP over the last 24h.
+      // Real numbers from AdGuard's query log for this client's IP / ClientID over the last 24h.
       const sample = await AdGuardService.getQueryLogSample(2000);
       const base = {
         deviceId: device.id,

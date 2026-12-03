@@ -4,7 +4,7 @@ import { useDashboard } from '../../context/DashboardContext.js';
 import { StatusBadge } from '../common/StatusBadge.js';
 import { Panel } from '../common/Panel.js';
 import { Modal } from '../common/Modal.js';
-import { Device } from '../../types/index.js';
+import { Device, DeviceKind } from '../../types/index.js';
 import { cn } from '../../lib/utils.js';
 
 const deviceIcon = (os?: string, name?: string) => {
@@ -23,6 +23,7 @@ export const hasManualFreeze = (d: Device): boolean => {
 const AddDeviceModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const { addDevice } = useDashboard();
   const [name, setName] = useState('');
+  const [kind, setKind] = useState<DeviceKind>('dns');
   const [busy, setBusy] = useState(false);
   const valid = /^[\w .'’-]{1,40}$/u.test(name.trim());
   return (
@@ -45,14 +46,25 @@ const AddDeviceModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true);
-          const ok = await addDevice(name.trim());
+          const ok = await addDevice(name.trim(), kind);
           setBusy(false);
           if (ok) onClose();
         }}
       >
         <label htmlFor="dev-name" className="cp-label block">Device name</label>
         <input id="dev-name" data-autofocus className="cp-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Sam's iPhone" maxLength={40} autoComplete="off" />
-        <p className="text-cyber-mu">Creates a WireGuard peer with its own keys. There is no limit on the number of devices. Afterwards open the QR button in the header to onboard it.</p>
+        <fieldset className="space-y-1.5">
+          <legend className="cp-label mb-1">Connection</legend>
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input type="radio" name="dev-kind" checked={kind === 'dns'} onChange={() => setKind('dns')} className="mt-0.5" />
+            <span><span className="text-white">No app (Private DNS)</span> — Android Private DNS setting or an iPhone profile. Logs and blocks domains; the user can switch it off.</span>
+          </label>
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input type="radio" name="dev-kind" checked={kind === 'wireguard'} onChange={() => setKind('wireguard')} className="mt-0.5" />
+            <span><span className="text-white">WireGuard app</span> — creates a WireGuard peer with its own keys; all traffic goes through the VPS.</span>
+          </label>
+        </fieldset>
+        <p className="text-cyber-mu">There is no limit on the number of devices. Afterwards open the QR button in the header to onboard it.</p>
       </form>
     </Modal>
   );
@@ -100,7 +112,7 @@ export const DeviceRoster: React.FC = () => {
                       <div className="min-w-0">
                         <h3 className="font-hud font-bold text-[13px] text-white truncate">{device.name || 'Client device'}</h3>
                         <div className="text-[10px] text-cyber-mu truncate">
-                          {device.ip || '—'} · {device.os || 'device'}
+                          {device.kind === 'dns' ? `Private DNS · ${device.ip}` : `${device.ip || '—'} · ${device.os || 'device'}`}
                         </div>
                       </div>
                     </div>
@@ -191,7 +203,7 @@ export const DeviceRoster: React.FC = () => {
           }
         >
           <p className="text-xs text-cyber-ink/90">
-            Delete <span className="text-cyber-red font-bold">{removing.name}</span> and revoke its WireGuard keys? The device will lose connectivity immediately.
+            Delete <span className="text-cyber-red font-bold">{removing.name}</span> {removing.kind === 'dns' ? 'and revoke its Private DNS access? The device loses internet until its Private DNS is set back to Automatic.' : 'and revoke its WireGuard keys? The device will lose connectivity immediately.'}
           </p>
         </Modal>
       )}

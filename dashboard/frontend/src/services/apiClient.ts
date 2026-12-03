@@ -1,6 +1,8 @@
 import {
   TelemetryData,
   Device,
+  DeviceKind,
+  DnsSetup,
   QueryLogEntry,
   DeviceMonitoringStats,
   CustomSplashConfig,
@@ -193,8 +195,8 @@ export class ApiClient {
     return this.request<{ configs: SystemConfigItem[]; runtime: RuntimeConfig }>('/config');
   }
 
-  public static async createDevice(name: string): Promise<{ id: string }> {
-    return this.request('/devices', { method: 'POST', body: JSON.stringify({ name }) });
+  public static async createDevice(name: string, kind: DeviceKind): Promise<{ id: string }> {
+    return this.request('/devices', { method: 'POST', body: JSON.stringify({ name, kind }) });
   }
 
   public static async deleteDevice(id: string): Promise<void> {
@@ -212,6 +214,10 @@ export class ApiClient {
 
   public static async getWireGuardConfig(id: string): Promise<string> {
     return (await this.request<{ config: string }>(`/devices/${encodeURIComponent(id)}/wg-config`)).config;
+  }
+
+  public static async getDnsSetup(id: string): Promise<DnsSetup> {
+    return this.request(`/devices/${encodeURIComponent(id)}/dns-setup`);
   }
 
   public static async setCurfew(id: string, curfew: { enabled: boolean; startHour: number; endHour: number }): Promise<{ success: boolean; device: Device }> {
