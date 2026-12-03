@@ -241,11 +241,8 @@ export class CleanupService {
           updateOne: {
             filter: { id: entry.id },
             update: {
-              $setOnInsert: {
-                ...entry,
-                createdAt: new Date(entry.time || Date.now()),
-                updatedAt: new Date()
-              }
+              // createdAt / updatedAt come from the schema's timestamps (setting them here conflicts with Mongoose's own $set)
+              $setOnInsert: entry
             },
             upsert: true
           }
