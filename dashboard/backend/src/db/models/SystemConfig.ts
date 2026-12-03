@@ -12,7 +12,8 @@ export interface ISystemConfig extends Document {
 
 const SystemConfigSchema = new Schema<ISystemConfig>({
   key: { type: String, required: true, unique: true, index: true, uppercase: true, trim: true },
-  value: { type: String, required: true, default: '' },
+  // not `required`: Mongoose treats '' as missing, and empty is a valid value (e.g. DNS_DOMAIN unset)
+  value: { type: String, default: '' },
   category: {
     type: String,
     enum: ['Network', 'WireGuard', 'DNS', 'Security', 'System', 'General'],
