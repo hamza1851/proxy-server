@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import {
   TelemetryData,
   Device,
+  DeviceKind,
   QueryLogEntry,
   DeviceMonitoringStats,
   CustomSplashConfig,
@@ -52,7 +53,7 @@ interface DashboardContextType {
   toggleKillswitch: () => Promise<void>;
   toggleDeviceBypass: (id: string, bypassed: boolean) => Promise<void>;
   freezeDevice: (id: string, minutes: number) => Promise<void>;
-  addDevice: (name: string) => Promise<boolean>;
+  addDevice: (name: string, kind: DeviceKind) => Promise<boolean>;
   removeDevice: (id: string) => Promise<boolean>;
   setDeviceCurfew: (id: string, curfew: { enabled: boolean; startHour: number; endHour: number }) => Promise<boolean>;
   toggleUniversalService: (serviceId: string) => Promise<void>;
@@ -386,9 +387,9 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (ok) await quiet(fetchDevices)();
   };
 
-  const addDevice = async (name: string) => {
+  const addDevice = async (name: string, kind: DeviceKind) => {
     let id: string | undefined;
-    const ok = await act('Add device', async () => { id = (await ApiClient.createDevice(name)).id; }, `Device "${name}" created — open its QR to onboard it`);
+    const ok = await act('Add device', async () => { id = (await ApiClient.createDevice(name, kind)).id; }, `Device "${name}" created — open its QR to onboard it`);
     if (ok) {
       await quiet(fetchDevices)();
       if (id) setSelectedDeviceId(id);

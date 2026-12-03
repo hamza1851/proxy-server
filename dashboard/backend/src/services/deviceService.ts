@@ -6,6 +6,7 @@ import { isDbConnected } from '../db/connection.js';
 import { RuleSyncService } from './ruleSyncService.js';
 import { AdGuardService } from './adguardService.js';
 import { ConfigService } from './configService.js';
+import { toClientId } from './dnsDevice.js';
 
 interface WgPeer { id: string; name: string; ip: string; enabled: boolean }
 
@@ -97,6 +98,7 @@ export class DeviceService {
 
     return {
       id: String(raw.id || `dev_${Date.now()}`),
+      kind: raw.kind === 'dns' ? 'dns' : 'wireguard',
       name: String(raw.name || 'Unnamed Client'),
       ip: String(raw.ip || ''),
       mac: String(raw.mac || ''),
@@ -137,11 +139,12 @@ export class DeviceService {
   public static async getAll(): Promise<Device[]> {
     const [stored, active] = await Promise.all([this.getStored(), this.getActiveIps()]);
     const peers = this.readWireGuardPeers();
-    // WireGuard is the source of truth for which devices exist; stored docs only add settings.
-    // With no wg0.json available, fall back to whatever the operator has stored.
-    const devices: Device[] = peers.length
+    // WireGuard is the source of truth for which WireGuard devices exist; stored docs only add settings.
+    // With no wg0.json available, fall back to whatever the operator has stored. No-app (DNS) devices only exist in the store.
+    const wireguard: Device[] = peers.length
       ? peers.map((p) => this.normalizeDevice({ ...(stored.find((d) => d.id === p.id) || {}), id: p.id, name: p.name, ip: p.ip }))
-      : stored;
+      : stored.filter((d) => d.kind !== 'dns');
+    const devices = [...wireguard, ...stored.filter((d) => d.kind === 'dns')];
     devices.forEach((d) => {
       d.status = active.has(d.ip) ? 'online' : 'offline';
     });
@@ -174,7 +177,24 @@ export class DeviceService {
     });
   }
 
-  /** Drop the stored per-device settings of a removed peer. */
+  /**
+   * Register a no-app device. Its ClientID (derived from the name) is how AdGuard tells it apart.
+   * Null when another device already has this name: AdGuard persistent client names must be unique.
+   */
+  public static async createDnsDevice(name: string): Promise<Device | null> {
+    const all = await this.getAll();
+    if (all.some((d) => d.name.toLowerCase() === name.toLowerCase())) return null;
+    const clientId = toClientId(name, all.map((d) => d.ip));
+    const device = this.normalizeDevice({ id: `dns_${clientId}`, kind: 'dns', name, ip: clientId });
+    if (isDbConnected()) {
+      await DeviceModel.create(device);
+    } else {
+      this.writeLocalStore([...this.getAllFromLocal(), device]);
+    }
+    return device;
+  }
+
+  /** Drop the stored per-device settings of a removed device. */
   public static async deleteStored(id: string): Promise<void> {
     if (isDbConnected()) {
       try {

@@ -101,13 +101,15 @@ export class AdGuardService {
       if (!Array.isArray(data.data)) return null;
       return data.data.map((item: any, idx: number): QueryLogEntry => {
         const blocked = isBlockedReason(item.reason);
+        // DoT/DoH clients all arrive from the rootlesskit gateway IP; their ClientID is what tells them apart
+        const client = item.client_id || item.client || '';
         return {
           // include the timestamp so ids are stable between polls (index-only ids collided across polls and
           // made the retention DB upsert silently drop new rows)
-          id: `${item.time || 'na'}|${item.client || ''}|${item.question?.name || ''}|${idx}`,
+          id: `${item.time || 'na'}|${client}|${item.question?.name || ''}|${idx}`,
           time: item.time || new Date().toISOString(),
-          clientIp: item.client || 'unknown',
-          clientName: item.client_info?.name || item.client || 'Device',
+          clientIp: client || 'unknown',
+          clientName: item.client_info?.name || client || 'Device',
           question: item.question?.name || 'unknown',
           status: blocked ? 'blocked' : 'allowed',
           reason: item.reason || 'Upstream',
@@ -193,6 +195,25 @@ export class AdGuardService {
       const res = existingName
         ? await this.call('/control/clients/update', { method: 'POST', body: JSON.stringify({ name: existingName, data: client }) })
         : await this.call('/control/clients/add', { method: 'POST', body: JSON.stringify(client) });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** AdGuard access list (who may query at all). Null when unreachable. */
+  public static async getAccessList(): Promise<{ allowed_clients: string[]; disallowed_clients: string[]; blocked_hosts: string[] } | null> {
+    try {
+      const res = await this.call('/control/access/list');
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  public static async setAccessList(list: { allowed_clients: string[]; disallowed_clients: string[]; blocked_hosts: string[] }): Promise<boolean> {
+    try {
+      const res = await this.call('/control/access/set', { method: 'POST', body: JSON.stringify(list) });
       return res.ok;
     } catch {
       return false;

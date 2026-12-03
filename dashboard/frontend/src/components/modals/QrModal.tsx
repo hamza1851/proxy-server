@@ -6,6 +6,7 @@ import { Modal } from '../common/Modal.js';
 import { useToast } from '../common/Toast.js';
 import { copyText } from '../../lib/utils.js';
 import { ApiClient } from '../../services/apiClient.js';
+import { DnsSetup } from '../../types/index.js';
 
 export const QrModal: React.FC = () => {
   const { qrModalOpen, setQrModalOpen, selectedDevice, runtimeConfig, setActiveTab } = useDashboard();
@@ -16,17 +17,21 @@ export const QrModal: React.FC = () => {
 
   const vpsIp = runtimeConfig?.vpsIp || '';
   const [wireguardConfig, setWireguardConfig] = useState('');
+  const [dnsSetup, setDnsSetup] = useState<DnsSetup | null>(null);
   const [cfgError, setCfgError] = useState<string | null>(null);
+  const isDns = selectedDevice?.kind === 'dns';
 
-  // Real config (this peer's keys from wg-easy), fetched on demand and never cached.
+  // Real config (this peer's keys from wg-easy, or a no-app device's DNS setup), fetched on demand and never cached.
   useEffect(() => {
     if (!qrModalOpen || !selectedDevice) return;
     let cancelled = false;
     setWireguardConfig('');
+    setDnsSetup(null);
     setCfgError(null);
-    ApiClient.getWireGuardConfig(selectedDevice.id)
-      .then((c) => !cancelled && setWireguardConfig(c))
-      .catch((e) => !cancelled && setCfgError(e instanceof Error ? e.message : 'Could not load config'));
+    const load = isDns
+      ? ApiClient.getDnsSetup(selectedDevice.id).then((d) => !cancelled && setDnsSetup(d))
+      : ApiClient.getWireGuardConfig(selectedDevice.id).then((c) => !cancelled && setWireguardConfig(c));
+    load.catch((e) => !cancelled && setCfgError(e instanceof Error ? e.message : 'Could not load config'));
     return () => {
       cancelled = true;
     };
@@ -58,12 +63,12 @@ export const QrModal: React.FC = () => {
     window.setTimeout(() => setCopiedType((t) => (t === type ? null : t)), 2000);
   };
 
-  const download = () => {
-    const blob = new Blob([wireguardConfig], { type: 'text/plain' });
+  const download = (content: string, type: string, ext: string) => {
+    const blob = new Blob([content], { type });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${(selectedDevice?.name || 'client').replace(/[^a-z0-9_-]+/gi, '_')}.conf`;
+    a.download = `${(selectedDevice?.name || 'client').replace(/[^a-z0-9_-]+/gi, '_')}.${ext}`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -81,7 +86,7 @@ export const QrModal: React.FC = () => {
       maxWidth="max-w-2xl"
     >
       <div className="space-y-4 text-xs">
-        {(cfgError || !vpsIp) && (
+        {(cfgError || (!isDns && !vpsIp)) && (
           <div role="alert" className="p-2.5 bg-cyber-red/10 border border-cyber-red/50 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-cyber-red text-[11px]">
             <span className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 flex-none" aria-hidden /> {cfgError || 'VPS public IP is not configured.'}
@@ -99,6 +104,28 @@ export const QrModal: React.FC = () => {
           </div>
         )}
 
+        {!selectedDevice ? (
+          <p className="text-center py-6 text-cyber-mu">Select a device in the roster first (or add one), then open this window again.</p>
+        ) : isDns ? (
+          <div className="space-y-3">
+            <div>
+              <span className="cp-label block mb-1.5">Android 9+ · Settings › Network › Private DNS › Private DNS provider hostname</span>
+              <div className="flex gap-2">
+                <code className="flex-1 min-w-0 bg-black/40 border border-cyber-line p-2 rounded-sm text-cyber-cyan break-all select-all">{dnsSetup?.androidHostname || (cfgError ? '' : 'Loading…')}</code>
+                <button type="button" className="cp-btn" data-tone="cyan" onClick={() => dnsSetup && doCopy(dnsSetup.androidHostname, 'android')} disabled={!dnsSetup}>
+                  {copiedType === 'android' ? <Check className="w-3.5 h-3.5" aria-hidden /> : <Copy className="w-3.5 h-3.5" aria-hidden />} {copiedType === 'android' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+            <div>
+              <span className="cp-label block mb-1.5">iPhone · open the downloaded profile, then Settings › Profile Downloaded › Install</span>
+              <button type="button" className="cp-btn" data-tone="cyan" onClick={() => dnsSetup && download(dnsSetup.iosProfile, 'application/x-apple-aspen-config', 'mobileconfig')} disabled={!dnsSetup}>
+                <Download className="w-3.5 h-3.5" aria-hidden /> Download iPhone profile
+              </button>
+            </div>
+            <p className="text-cyber-mu">No app needed. If the server is ever down, the phone has no internet until Private DNS is set back to Automatic (Android) or the profile is removed (iPhone).</p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-[200px_1fr] gap-4">
           <div className="flex flex-col items-center justify-center p-3 rounded-sm bg-black/40 border border-cyber-line">
             <div className="w-44 h-44 bg-white p-1.5 rounded-sm flex items-center justify-center">
@@ -123,18 +150,19 @@ export const QrModal: React.FC = () => {
               <button type="button" className="cp-btn flex-1" data-tone="cyan" onClick={() => doCopy(wireguardConfig, 'wg')} disabled={!wireguardConfig}>
                 {copiedType === 'wg' ? <Check className="w-3.5 h-3.5" aria-hidden /> : <Copy className="w-3.5 h-3.5" aria-hidden />} {copiedType === 'wg' ? 'Copied' : 'Copy config'}
               </button>
-              <button type="button" className="cp-btn flex-1" data-tone="ghost" onClick={download} disabled={!wireguardConfig}>
+              <button type="button" className="cp-btn flex-1" data-tone="ghost" onClick={() => download(wireguardConfig, 'text/plain', 'conf')} disabled={!wireguardConfig}>
                 <Download className="w-3.5 h-3.5" aria-hidden /> Download
               </button>
             </div>
           </div>
         </div>
+        )}
 
         <div className="pt-3 border-t border-cyber-line text-[10px] text-cyber-mu flex flex-col xs:flex-row xs:items-center justify-between gap-1">
           <span className="flex items-center gap-1.5">
-            <Shield className="w-3 h-3 text-cyber-green" aria-hidden /> WireGuard · ChaCha20-Poly1305
+            <Shield className="w-3 h-3 text-cyber-green" aria-hidden /> {isDns ? 'DNS-over-TLS / DNS-over-HTTPS' : 'WireGuard · ChaCha20-Poly1305'}
           </span>
-          <span className="text-cyber-cyan">Assigned IP: {selectedDevice?.ip || '—'}</span>
+          <span className="text-cyber-cyan">{isDns ? 'ClientID' : 'Assigned IP'}: {selectedDevice?.ip || '—'}</span>
         </div>
       </div>
     </Modal>

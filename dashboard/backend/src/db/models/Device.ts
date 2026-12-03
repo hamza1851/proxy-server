@@ -23,6 +23,7 @@ const CurfewSchema = new Schema({
 
 const DeviceSchema = new Schema({
   id: { type: String, required: true, unique: true, index: true },
+  kind: { type: String, enum: ['wireguard', 'dns'], default: 'wireguard' },
   name: { type: String, required: true },
   ip: { type: String, required: true },
   mac: { type: String, default: '' },
