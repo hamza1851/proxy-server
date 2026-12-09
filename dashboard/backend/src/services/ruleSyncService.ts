@@ -123,7 +123,7 @@ export class RuleSyncService {
       const same = current && current.name === d.name && JSON.stringify([...(current.blocked_services || [])].sort()) === JSON.stringify(desired.blocked_services) &&
         Boolean(current.filtering_enabled) === !d.bypassed && Boolean(current.use_global_settings) === desired.use_global_settings;
       if (same) continue;
-      const body = { ...(current || { filtering_enabled: true, parental_enabled: false, safebrowsing_enabled: false, safesearch_enabled: false, tags: [], upstreams: [] }), name: d.name, ids: [d.ip], ...desired, filtering_enabled: !d.bypassed };
+      const body = { ...(current || { filtering_enabled: true, parental_enabled: false, safebrowsing_enabled: false, tags: [], upstreams: [] }), name: d.name, ids: [d.ip], ...desired, filtering_enabled: !d.bypassed };
       if (!(await AdGuardService.upsertClient(body, current?.name))) console.warn(`[RuleSync] AdGuard rejected client update for ${d.name}`);
     }
   }
