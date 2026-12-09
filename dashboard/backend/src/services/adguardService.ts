@@ -133,24 +133,27 @@ export class AdGuardService {
     return this.fetchLiveQueryLog(limit);
   }
 
-  public static async getBlockedServices(): Promise<Sourced<string[]>> {
+  /** { ids, schedule } – the old GET /list and POST /set were removed in AdGuard Home v1.0 (deprecated since v0.107.37). */
+  private static async getBlockedServicesSchedule(): Promise<{ ids?: string[]; schedule?: unknown } | null> {
     try {
-      const res = await this.call('/control/blocked_services/list');
-      if (res.ok) {
-        const data: any = await res.json();
-        // newer AdGuard returns the array directly, older returns { blocked_services: [] }
-        const list = Array.isArray(data) ? data : data?.blocked_services;
-        return { data: Array.isArray(list) ? list : [], live: true };
-      }
+      const res = await this.call('/control/blocked_services/get');
+      return res.ok ? await res.json() : null;
     } catch {
-      // fall through
+      return null;
     }
-    return { data: [], live: false };
+  }
+
+  public static async getBlockedServices(): Promise<Sourced<string[]>> {
+    const data = await this.getBlockedServicesSchedule();
+    return data ? { data: Array.isArray(data.ids) ? data.ids : [], live: true } : { data: [], live: false };
   }
 
   public static async setBlockedServices(services: string[]): Promise<boolean> {
+    const current = await this.getBlockedServicesSchedule();
+    if (!current) return false;
     try {
-      const res = await this.call('/control/blocked_services/update', { method: 'POST', body: JSON.stringify(services) });
+      // keep the pause schedule set in AdGuard; only the service list is ours
+      const res = await this.call('/control/blocked_services/update', { method: 'PUT', body: JSON.stringify({ ...current, ids: services }) });
       return res.ok;
     } catch {
       return false;
