@@ -123,10 +123,16 @@ export class RuleSyncService {
       AdGuardService.getServiceCatalog(),
       AdGuardService.getSafeBrowsing()
     ]);
-    if (!existing || !live || !catalog || safebrowsing === null) return;
+    if (!existing || !live || !catalog || safebrowsing === null) {
+      console.warn('[RuleSync] skipped device sync: could not read', Object.entries({ clients: existing, blockedServices: live || null, catalog, safebrowsing }).filter(([, v]) => v === null).map(([k]) => k).join(', '));
+      return;
+    }
     for (const d of devices) {
       if (!hasClientKey(d)) continue;
-      const current = existing.find((c) => Array.isArray(c.ids) && c.ids.includes(d.ip));
+      // by id, else by name: AdGuard names are unique, and a device that changed id (WireGuard → no-app) keeps its old client
+      const current =
+        existing.find((c) => Array.isArray(c.ids) && c.ids.includes(d.ip)) ??
+        existing.find((c) => c.name === d.name && !(c.ids || []).some((id: string) => devices.some((o) => o.ip === id)));
       const blocked_services = toAdGuardServices([...globalServices, ...d.blockedServices], catalog);
       // adult has no AdGuard service: Parental Control (adult-site list) + forced Safe Search, both per-client only with use_global_settings off
       const desired: Record<string, unknown> = d.bypassed
@@ -137,7 +143,7 @@ export class RuleSyncService {
       // keep tags set by hand in AdGuard; only BYPASS_TAG is ours
       desired.tags = [...(current?.tags || []).filter((t: string) => t !== BYPASS_TAG), ...(wantsBypassBlock(d) ? [BYPASS_TAG] : [])].sort();
       const normalized = current && { ...current, blocked_services: [...(current.blocked_services || [])].sort(), tags: [...(current.tags || [])].sort() };
-      const same = normalized && normalized.name === d.name && Object.entries(desired).every(([k, v]) => JSON.stringify(normalized[k]) === JSON.stringify(v));
+      const same = normalized && normalized.name === d.name && JSON.stringify(normalized.ids) === JSON.stringify([d.ip]) && Object.entries(desired).every(([k, v]) => JSON.stringify(normalized[k]) === JSON.stringify(v));
       if (same) continue;
       const body = { ...(current || { filtering_enabled: true, parental_enabled: false, safebrowsing_enabled: false, tags: [], upstreams: [] }), name: d.name, ids: [d.ip], ...desired };
       if (!(await AdGuardService.upsertClient(body, current?.name))) console.warn(`[RuleSync] AdGuard rejected client update for ${d.name}`);
