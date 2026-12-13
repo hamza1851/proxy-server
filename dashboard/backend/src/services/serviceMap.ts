@@ -28,9 +28,10 @@ export const FORCED_SAFE_SEARCH = { enabled: true, bing: true, duckduckgo: true,
 
 /**
  * Inverse of toAdGuardServices for the global list: AdGuard ids → panel toggles.
- * A group toggle is on when every service of the group is blocked; adult is on when Parental Control is.
+ * A group toggle is on when every service of the group is blocked; `switchedOn` are toggles backed by other
+ * AdGuard settings (adult = Parental Control, trackers = the ads & trackers filter) that are currently on.
  */
-export const toPanelServices = (ids: string[], catalog: CatalogService[], parental: boolean): string[] => {
+export const toPanelServices = (ids: string[], catalog: CatalogService[], switchedOn: string[]): string[] => {
   const out = new Set(ids);
   for (const group of PANEL_GROUPS) {
     const members = catalog.filter((s) => s.group_id === group).map((s) => s.id);
@@ -39,6 +40,6 @@ export const toPanelServices = (ids: string[], catalog: CatalogService[], parent
       out.add(group);
     }
   }
-  if (parental) out.add('adult');
+  for (const id of switchedOn) out.add(id);
   return [...out].sort();
 };
