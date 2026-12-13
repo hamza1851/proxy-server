@@ -5,6 +5,7 @@ import { isDbConnected } from '../db/connection.js';
 import { ConfigService } from './configService.js';
 import { CLIENT_ID_RE, clientNameModifier, nextAllowedClients } from './dnsDevice.js';
 import { Device } from '../types/index.js';
+import { toAdGuardServices } from './serviceMap.js';
 
 /**
  * Everything this panel writes into AdGuard's "custom filtering rules" lives between two marker lines.
@@ -108,22 +109,24 @@ export class RuleSyncService {
    * Clients are matched by IP / ClientID, so a rename in wg-easy updates the existing client instead of duplicating it.
    */
   private static async syncClients(): Promise<void> {
-    const [existing, devices, { data: globalServices, live }] = await Promise.all([
+    const [existing, devices, { data: globalServices, live }, catalog] = await Promise.all([
       AdGuardService.getClients(),
       DeviceService.getAll(),
-      AdGuardService.getBlockedServices()
+      AdGuardService.getBlockedServices(),
+      AdGuardService.getServiceCatalog()
     ]);
-    if (!existing || !live) return;
+    if (!existing || !live || !catalog) return;
     for (const d of devices) {
       if (!hasClientKey(d)) continue;
       const current = existing.find((c) => Array.isArray(c.ids) && c.ids.includes(d.ip));
-      const desired = d.bypassed
-        ? { use_global_settings: false, filtering_enabled: false, parental_enabled: false, safebrowsing_enabled: false, use_global_blocked_services: false, blocked_services: [] as string[] }
-        : { use_global_settings: true, use_global_blocked_services: false, blocked_services: [...new Set([...globalServices, ...d.blockedServices])].sort() };
-      const same = current && current.name === d.name && JSON.stringify([...(current.blocked_services || [])].sort()) === JSON.stringify(desired.blocked_services) &&
-        Boolean(current.filtering_enabled) === !d.bypassed && Boolean(current.use_global_settings) === desired.use_global_settings;
+      const blocked_services = toAdGuardServices([...globalServices, ...d.blockedServices], catalog);
+      const desired: Record<string, unknown> = d.bypassed
+        ? { use_global_settings: false, filtering_enabled: false, parental_enabled: false, safebrowsing_enabled: false, use_global_blocked_services: false, blocked_services: [] }
+        : { use_global_settings: true, filtering_enabled: true, use_global_blocked_services: false, blocked_services };
+      const normalized = current && { ...current, blocked_services: [...(current.blocked_services || [])].sort() };
+      const same = normalized && normalized.name === d.name && Object.entries(desired).every(([k, v]) => JSON.stringify(normalized[k]) === JSON.stringify(v));
       if (same) continue;
-      const body = { ...(current || { filtering_enabled: true, parental_enabled: false, safebrowsing_enabled: false, tags: [], upstreams: [] }), name: d.name, ids: [d.ip], ...desired, filtering_enabled: !d.bypassed };
+      const body = { ...(current || { filtering_enabled: true, parental_enabled: false, safebrowsing_enabled: false, tags: [], upstreams: [] }), name: d.name, ids: [d.ip], ...desired };
       if (!(await AdGuardService.upsertClient(body, current?.name))) console.warn(`[RuleSync] AdGuard rejected client update for ${d.name}`);
     }
   }
