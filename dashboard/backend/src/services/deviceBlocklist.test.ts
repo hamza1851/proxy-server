@@ -12,5 +12,7 @@ test('buildBlocklist scopes adult rules to strict devices and bypass rules to st
   assert.ok(lines.includes('||xvideos.com^$ctag=user_child'));
   assert.ok(lines.includes('||croxyproxy.com^$ctag=user_child|user_regular'));
   assert.ok(lines.includes('||reddit.com^$ctag=user_child'));
-  assert.ok(lines.every((l) => l === '' || l.startsWith('!') || /\$ctag=/.test(l)), 'no rule applies to every client');
+  assert.ok(lines.includes('|search.brave.com^$dnsrewrite=NOERROR;CNAME;forcesafe.search.brave.com,ctag=user_child'), 'Brave is forced safe, not blocked');
+  assert.ok(!lines.some((l) => l.startsWith('||search.brave.com^')));
+  assert.ok(lines.every((l) => l === '' || l.startsWith('!') || /[$,]ctag=/.test(l)), 'no rule applies to every client');
 });
