@@ -43,3 +43,11 @@ export const toPanelServices = (ids: string[], catalog: CatalogService[], switch
   for (const id of switchedOn) out.add(id);
   return [...out].sort();
 };
+
+/**
+ * Instagram serves photos and videos from instagram.<edge>.fna.fbcdn.net, a host the facebook service blocks.
+ * A device that blocks Meta but not Instagram gets this allow rule so Instagram still works.
+ */
+export const INSTAGRAM_MEDIA_ALLOW = String.raw`@@/^instagram\.[a-z0-9.-]+\.fbcdn\.net$/`;
+
+export const needsInstagramMedia = (adguardServices: string[]): boolean => adguardServices.includes('facebook') && !adguardServices.includes('instagram');
