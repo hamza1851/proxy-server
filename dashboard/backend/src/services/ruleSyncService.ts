@@ -6,6 +6,7 @@ import { ConfigService } from './configService.js';
 import { CLIENT_ID_RE, clientNameModifier, nextAllowedClients } from './dnsDevice.js';
 import { Device } from '../types/index.js';
 import { toAdGuardServices } from './serviceMap.js';
+import { BYPASS_TAG, getBypassRules } from './bypassList.js';
 
 /**
  * Everything this panel writes into AdGuard's "custom filtering rules" lives between two marker lines.
@@ -27,6 +28,8 @@ const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/;
 const IP_RE = /^(\d{1,3}\.){3}\d{1,3}$/;
 /** Device.ip is a WireGuard IP or, for no-app devices, an AdGuard ClientID. */
 const hasClientKey = (d: Device): boolean => (d.kind === 'dns' ? CLIENT_ID_RE : IP_RE).test(d.ip);
+/** Device has the "bypass" toggle on: proxy/VPN/encrypted-DNS sites are blocked for it via BYPASS_TAG. */
+const wantsBypassBlock = (d: Device): boolean => !d.bypassed && hasClientKey(d) && d.blockedServices.includes('bypass');
 const clientRef = (d: Device): string => (d.kind === 'dns' ? clientNameModifier(d.name) : d.ip);
 
 // on by default; set ENFORCE_RULES=false to make the panel read-only towards AdGuard
@@ -85,6 +88,8 @@ export class RuleSyncService {
         if (d.curfew?.active) lines.push(`${KS_RULE}$client=${clientRef(d)}`);
         for (const dom of d.customRules || []) if (DOMAIN_RE.test(dom)) lines.push(`||${dom}^$client=${clientRef(d)}`);
       }
+      // ~16k rules scoped by $ctag, so they only go in while some device actually uses the toggle
+      if (devices.some(wantsBypassBlock)) lines.push(...(await getBypassRules()));
     }
     return lines;
   }
@@ -129,7 +134,9 @@ export class RuleSyncService {
         : d.blockedServices.includes('adult')
           ? { use_global_settings: false, filtering_enabled: true, parental_enabled: true, safebrowsing_enabled: safebrowsing, safe_search: FORCED_SAFE_SEARCH, use_global_blocked_services: false, blocked_services }
           : { use_global_settings: true, filtering_enabled: true, use_global_blocked_services: false, blocked_services };
-      const normalized = current && { ...current, blocked_services: [...(current.blocked_services || [])].sort() };
+      // keep tags set by hand in AdGuard; only BYPASS_TAG is ours
+      desired.tags = [...(current?.tags || []).filter((t: string) => t !== BYPASS_TAG), ...(wantsBypassBlock(d) ? [BYPASS_TAG] : [])].sort();
+      const normalized = current && { ...current, blocked_services: [...(current.blocked_services || [])].sort(), tags: [...(current.tags || [])].sort() };
       const same = normalized && normalized.name === d.name && Object.entries(desired).every(([k, v]) => JSON.stringify(normalized[k]) === JSON.stringify(v));
       if (same) continue;
       const body = { ...(current || { filtering_enabled: true, parental_enabled: false, safebrowsing_enabled: false, tags: [], upstreams: [] }), name: d.name, ids: [d.ip], ...desired };
