@@ -4,6 +4,17 @@ import { CatalogService, FORCED_SAFE_SEARCH, toPanelServices } from './serviceMa
 
 const TIMEOUT_MS = 3000;
 
+/** AdGuard's default ads & trackers list: the global "trackers" toggle switches it. */
+const TRACKER_FILTER = { name: 'AdGuard DNS filter', url: 'https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt' };
+
+export interface FilterList {
+  url: string;
+  name: string;
+  enabled: boolean;
+}
+
+export const trackerFilterOn = (filters: FilterList[]): boolean => filters.some((f) => f.url === TRACKER_FILTER.url && f.enabled);
+
 export interface Sourced<T> {
   data: T;
   /** false → AdGuard was unreachable and `data` is empty */
@@ -79,7 +90,7 @@ export class AdGuardService {
         ...(init.body ? { 'Content-Type': 'application/json' } : {}),
         ...(init.headers || {})
       },
-      signal: AbortSignal.timeout(TIMEOUT_MS)
+      signal: init.signal ?? AbortSignal.timeout(TIMEOUT_MS)
     });
   }
 
@@ -213,19 +224,33 @@ export class AdGuardService {
     }
   }
 
-  /** Global blocks as panel toggles (gambling, gaming, adult…) instead of raw AdGuard ids. */
+  /** Global blocks as panel toggles (gambling, gaming, adult, trackers…) instead of raw AdGuard ids. */
   public static async getPanelServices(): Promise<Sourced<string[]>> {
-    const [{ data, live }, catalog, parental] = await Promise.all([this.getBlockedServices(), this.getServiceCatalog(), this.getParental()]);
-    return { data: toPanelServices(data, catalog || [], Boolean(parental)), live };
+    const [{ data, live }, catalog, parental, filters] = await Promise.all([this.getBlockedServices(), this.getServiceCatalog(), this.getParental(), this.getFilters()]);
+    const switchedOn = [...(parental ? ['adult'] : []), ...(filters && trackerFilterOn(filters) ? ['trackers'] : [])];
+    return { data: toPanelServices(data, catalog || [], switchedOn), live };
   }
 
-  /** URLs / paths of the blocklists AdGuard is subscribed to. Null when unreachable. */
-  public static async getFilterUrls(): Promise<string[] | null> {
+  /** The panel's global trackers toggle: enable / disable AdGuard's ads & trackers list (subscribing to it if needed). */
+  public static async setGlobalTrackerBlock(on: boolean, filters: FilterList[]): Promise<boolean> {
+    const existing = filters.find((f) => f.url === TRACKER_FILTER.url);
+    if (!existing) return on ? this.addFilterUrl(TRACKER_FILTER.name, TRACKER_FILTER.url) : true;
+    try {
+      const body = { url: existing.url, whitelist: false, data: { name: existing.name, url: existing.url, enabled: on } };
+      const res = await this.call('/control/filtering/set_url', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(60_000) });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The blocklists AdGuard is subscribed to. Null when unreachable. */
+  public static async getFilters(): Promise<FilterList[] | null> {
     try {
       const res = await this.call('/control/filtering/status');
       if (!res.ok) return null;
       const data: any = await res.json();
-      return Array.isArray(data.filters) ? data.filters.map((f: { url: string }) => f.url) : [];
+      return Array.isArray(data.filters) ? data.filters.map((f: FilterList) => ({ url: f.url, name: f.name, enabled: f.enabled })) : [];
     } catch {
       return null;
     }
@@ -245,7 +270,8 @@ export class AdGuardService {
   /** Re-read every blocklist (picks up a rewritten local file). */
   public static async refreshFilters(): Promise<boolean> {
     try {
-      const res = await this.call('/control/filtering/refresh', { method: 'POST', body: JSON.stringify({ whitelist: false }) });
+      // re-downloads every subscribed list: far slower than the usual API call
+      const res = await this.call('/control/filtering/refresh', { method: 'POST', body: JSON.stringify({ whitelist: false }), signal: AbortSignal.timeout(120_000) });
       return res.ok;
     } catch {
       return false;
@@ -291,6 +317,15 @@ export class AdGuardService {
         ? await this.call('/control/clients/update', { method: 'POST', body: JSON.stringify({ name: existingName, data: client }) })
         : await this.call('/control/clients/add', { method: 'POST', body: JSON.stringify(client) });
       if (!res.ok) console.warn(`[AdGuard] client ${client.name} rejected: ${(await res.text()).trim()}`);
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  public static async deleteClient(name: string): Promise<boolean> {
+    try {
+      const res = await this.call('/control/clients/delete', { method: 'POST', body: JSON.stringify({ name }) });
       return res.ok;
     } catch {
       return false;

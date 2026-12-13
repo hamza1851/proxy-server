@@ -3,7 +3,7 @@ import { SlidersHorizontal } from 'lucide-react';
 import { useDashboard } from '../../context/DashboardContext.js';
 import { Panel } from '../common/Panel.js';
 import { ServiceMono } from '../common/ServiceMono.js';
-import { SERVICES } from '../../lib/services.js';
+import { DEVICE_SERVICES } from '../../lib/services.js';
 import { cn } from '../../lib/utils.js';
 
 export const DeviceServiceMatrix: React.FC = () => {
@@ -16,7 +16,7 @@ export const DeviceServiceMatrix: React.FC = () => {
     <Panel title={`RESTRICTION MATRIX // ${selectedDevice.name}`} icon={<SlidersHorizontal className="w-4 h-4" />} bodyClassName="space-y-3">
       <p className="text-xs text-cyber-mu -mt-1">Applied only to this device, on top of the global rules.</p>
       <ul className="grid grid-cols-1 xs:grid-cols-2 gap-2.5">
-        {SERVICES.map((srv) => {
+        {DEVICE_SERVICES.map((srv) => {
           const isBlocked = currentBlocked.includes(srv.id);
           const global = blockedServices.includes(srv.id);
           const labelId = `dev-srv-${srv.id}`;

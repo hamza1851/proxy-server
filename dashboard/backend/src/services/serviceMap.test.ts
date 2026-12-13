@@ -18,11 +18,11 @@ test('toAdGuardServices dedupes overlap between global and device lists', () => 
 });
 
 test('toPanelServices collapses fully blocked groups and shows Parental Control as adult', () => {
-  assert.deepEqual(toPanelServices(['betway', 'roblox', 'steam', 'tiktok'], catalog, true), ['adult', 'gambling', 'gaming', 'tiktok']);
-  assert.deepEqual(toPanelServices(['steam', 'tiktok'], catalog, false), ['steam', 'tiktok'], 'partial group stays as ids');
+  assert.deepEqual(toPanelServices(['betway', 'roblox', 'steam', 'tiktok'], catalog, ['adult']), ['adult', 'gambling', 'gaming', 'tiktok']);
+  assert.deepEqual(toPanelServices(['steam', 'tiktok'], catalog, []), ['steam', 'tiktok'], 'partial group stays as ids');
 });
 
 test('toPanelServices round-trips with toAdGuardServices', () => {
   const panel = ['gambling', 'gaming', 'tiktok'];
-  assert.deepEqual(toPanelServices(toAdGuardServices(panel, catalog), catalog, false), panel);
+  assert.deepEqual(toPanelServices(toAdGuardServices(panel, catalog), catalog, []), panel);
 });
