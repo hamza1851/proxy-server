@@ -3,7 +3,7 @@ import { DeviceService } from './deviceService.js';
 import { GlobalRuleModel } from '../db/models/GlobalRule.js';
 import { isDbConnected } from '../db/connection.js';
 import { ConfigService } from './configService.js';
-import { CLIENT_ID_RE, clientNameModifier, nextAllowedClients } from './dnsDevice.js';
+import { CLIENT_ID_RE, clientNameModifier, nextAllowedClients, staleClientNames } from './dnsDevice.js';
 import { Device } from '../types/index.js';
 import { FORCED_SAFE_SEARCH, toAdGuardServices } from './serviceMap.js';
 import { ADGUARD_FILTER_PATH, BYPASS_TAG, STRICT_TAG, writeDeviceBlocklist } from './deviceBlocklist.js';
@@ -124,12 +124,14 @@ export class RuleSyncService {
       console.warn('[RuleSync] skipped device sync: could not read', Object.entries({ clients: existing, blockedServices: live || null, catalog, safebrowsing }).filter(([, v]) => v === null).map(([k]) => k).join(', '));
       return;
     }
+    const matched = new Set<string>();
     for (const d of devices) {
       if (!hasClientKey(d)) continue;
       // by id, else by name: AdGuard names are unique, and a device that changed id (WireGuard → no-app) keeps its old client
       const current =
         existing.find((c) => Array.isArray(c.ids) && c.ids.includes(d.ip)) ??
         existing.find((c) => c.name === d.name && !(c.ids || []).some((id: string) => devices.some((o) => o.ip === id)));
+      if (current) matched.add(current.name);
       const blocked_services = toAdGuardServices([...globalServices, ...d.blockedServices], catalog);
       // adult has no AdGuard service: Parental Control (adult-site list) + forced Safe Search, both per-client only with use_global_settings off
       const desired: Record<string, unknown> = d.bypassed
@@ -145,6 +147,10 @@ export class RuleSyncService {
       const body = { ...(current || { filtering_enabled: true, parental_enabled: false, safebrowsing_enabled: false, tags: [], upstreams: [] }), name: d.name, ids: [d.ip], ...desired };
       if (!(await AdGuardService.upsertClient(body, current?.name))) console.warn(`[RuleSync] AdGuard rejected client update for ${d.name}`);
     }
+    // no no-app device at all more likely means the device store is down than that every one was deleted
+    if (!devices.some((d) => d.kind === 'dns')) return;
+    const stale = staleClientNames(existing, devices.map((d) => d.ip)).filter((name) => !matched.has(name));
+    for (const name of stale) if (!(await AdGuardService.deleteClient(name))) console.warn(`[RuleSync] could not delete stale AdGuard client ${name}`);
   }
 
   /** Only listed clients may use DoT/DoH: keep AdGuard's allowed ClientIDs equal to the panel's no-app devices. */
@@ -164,9 +170,9 @@ export class RuleSyncService {
       console.warn('[RuleSync] could not write the device blocklist:', err instanceof Error ? err.message : err);
       return;
     }
-    const urls = await AdGuardService.getFilterUrls();
-    if (!urls) return;
-    if (!urls.includes(ADGUARD_FILTER_PATH)) await AdGuardService.addFilterUrl('CyberProxy device rules', ADGUARD_FILTER_PATH);
+    const filters = await AdGuardService.getFilters();
+    if (!filters) return;
+    if (!filters.some((f) => f.url === ADGUARD_FILTER_PATH)) await AdGuardService.addFilterUrl('CyberProxy device rules', ADGUARD_FILTER_PATH);
     else if (changed && !(await AdGuardService.refreshFilters())) console.warn('[RuleSync] AdGuard did not reload the device blocklist');
   }
 
