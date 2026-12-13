@@ -228,6 +228,7 @@ export class AdGuardService {
       const res = existingName
         ? await this.call('/control/clients/update', { method: 'POST', body: JSON.stringify({ name: existingName, data: client }) })
         : await this.call('/control/clients/add', { method: 'POST', body: JSON.stringify(client) });
+      if (!res.ok) console.warn(`[AdGuard] client ${client.name} rejected: ${(await res.text()).trim()}`);
       return res.ok;
     } catch {
       return false;
