@@ -170,9 +170,9 @@ export class RuleSyncService {
       console.warn('[RuleSync] could not write the device blocklist:', err instanceof Error ? err.message : err);
       return;
     }
-    const urls = await AdGuardService.getFilterUrls();
-    if (!urls) return;
-    if (!urls.includes(ADGUARD_FILTER_PATH)) await AdGuardService.addFilterUrl('CyberProxy device rules', ADGUARD_FILTER_PATH);
+    const filters = await AdGuardService.getFilters();
+    if (!filters) return;
+    if (!filters.some((f) => f.url === ADGUARD_FILTER_PATH)) await AdGuardService.addFilterUrl('CyberProxy device rules', ADGUARD_FILTER_PATH);
     else if (changed && !(await AdGuardService.refreshFilters())) console.warn('[RuleSync] AdGuard did not reload the device blocklist');
   }
 
