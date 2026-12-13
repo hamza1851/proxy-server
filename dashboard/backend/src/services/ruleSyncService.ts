@@ -5,7 +5,7 @@ import { isDbConnected } from '../db/connection.js';
 import { ConfigService } from './configService.js';
 import { CLIENT_ID_RE, clientNameModifier, nextAllowedClients, staleClientNames } from './dnsDevice.js';
 import { Device } from '../types/index.js';
-import { FORCED_SAFE_SEARCH, toAdGuardServices } from './serviceMap.js';
+import { FORCED_SAFE_SEARCH, INSTAGRAM_MEDIA_ALLOW, needsInstagramMedia, toAdGuardServices } from './serviceMap.js';
 import { ADGUARD_FILTER_PATH, BYPASS_TAG, STRICT_TAG, writeDeviceBlocklist } from './deviceBlocklist.js';
 
 /**
@@ -81,11 +81,13 @@ export class RuleSyncService {
           /* skip global custom domains this cycle */
         }
       }
-      const devices = await DeviceService.getAll();
+      const [devices, { data: globalServices }] = await Promise.all([DeviceService.getAll(), AdGuardService.getBlockedServices()]);
       for (const d of devices) {
         if (d.bypassed || !hasClientKey(d)) continue;
         if (d.curfew?.active) lines.push(`${KS_RULE}$client=${clientRef(d)}`);
         for (const dom of d.customRules || []) if (DOMAIN_RE.test(dom)) lines.push(`||${dom}^$client=${clientRef(d)}`);
+        // an allow rule beats every block, so never while the killswitch or this device's curfew is on
+        if (!killswitch && !d.curfew?.active && needsInstagramMedia([...globalServices, ...d.blockedServices])) lines.push(`${INSTAGRAM_MEDIA_ALLOW}$client=${clientRef(d)}`);
       }
     }
     return lines;

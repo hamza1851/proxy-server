@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toAdGuardServices, toPanelServices } from './serviceMap.js';
+import { INSTAGRAM_MEDIA_ALLOW, needsInstagramMedia, toAdGuardServices, toPanelServices } from './serviceMap.js';
 
 const catalog = [
   { id: 'tiktok', group_id: 'social_network' },
@@ -25,4 +25,13 @@ test('toPanelServices collapses fully blocked groups and shows Parental Control 
 test('toPanelServices round-trips with toAdGuardServices', () => {
   const panel = ['gambling', 'gaming', 'tiktok'];
   assert.deepEqual(toPanelServices(toAdGuardServices(panel, catalog), catalog, []), panel);
+});
+
+test('Instagram media is allowed only where Meta is blocked and Instagram is not', () => {
+  assert.equal(needsInstagramMedia(['facebook', 'tiktok']), true);
+  assert.equal(needsInstagramMedia(['facebook', 'instagram']), false);
+  assert.equal(needsInstagramMedia(['tiktok']), false);
+  const re = new RegExp(INSTAGRAM_MEDIA_ALLOW.slice(3, -1));
+  assert.ok(re.test('instagram.fblr20-3.fna.fbcdn.net'));
+  assert.ok(!re.test('scontent.xx.fbcdn.net') && !re.test('instagram.fbcdn.net.evil.com'));
 });
