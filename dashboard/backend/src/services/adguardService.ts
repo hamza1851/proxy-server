@@ -79,7 +79,7 @@ export class AdGuardService {
         ...(init.body ? { 'Content-Type': 'application/json' } : {}),
         ...(init.headers || {})
       },
-      signal: AbortSignal.timeout(TIMEOUT_MS)
+      signal: init.signal ?? AbortSignal.timeout(TIMEOUT_MS)
     });
   }
 
@@ -245,7 +245,8 @@ export class AdGuardService {
   /** Re-read every blocklist (picks up a rewritten local file). */
   public static async refreshFilters(): Promise<boolean> {
     try {
-      const res = await this.call('/control/filtering/refresh', { method: 'POST', body: JSON.stringify({ whitelist: false }) });
+      // re-downloads every subscribed list: far slower than the usual API call
+      const res = await this.call('/control/filtering/refresh', { method: 'POST', body: JSON.stringify({ whitelist: false }), signal: AbortSignal.timeout(120_000) });
       return res.ok;
     } catch {
       return false;
