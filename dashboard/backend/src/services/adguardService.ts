@@ -1,6 +1,6 @@
 import { config } from '../config/index.js';
 import { QueryLogEntry } from '../types/index.js';
-import { CatalogService } from './serviceMap.js';
+import { CatalogService, FORCED_SAFE_SEARCH, toPanelServices } from './serviceMap.js';
 
 const TIMEOUT_MS = 3000;
 
@@ -190,6 +190,68 @@ export class AdGuardService {
     }
   }
 
+  /** Global Parental Control (AdGuard's adult-site list). Null when unreachable. */
+  public static async getParental(): Promise<boolean | null> {
+    try {
+      const res = await this.call('/control/parental/status');
+      if (!res.ok) return null;
+      const { enabled }: any = await res.json();
+      return Boolean(enabled);
+    } catch {
+      return null;
+    }
+  }
+
+  /** The panel's global adult toggle: Parental Control and Safe Search on every engine, together. */
+  public static async setGlobalAdultBlock(on: boolean): Promise<boolean> {
+    try {
+      const parental = await this.call(`/control/parental/${on ? 'enable' : 'disable'}`, { method: 'POST' });
+      const safeSearch = await this.call('/control/safesearch/settings', { method: 'PUT', body: JSON.stringify({ ...FORCED_SAFE_SEARCH, enabled: on }) });
+      return parental.ok && safeSearch.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Global blocks as panel toggles (gambling, gaming, adult…) instead of raw AdGuard ids. */
+  public static async getPanelServices(): Promise<Sourced<string[]>> {
+    const [{ data, live }, catalog, parental] = await Promise.all([this.getBlockedServices(), this.getServiceCatalog(), this.getParental()]);
+    return { data: toPanelServices(data, catalog || [], Boolean(parental)), live };
+  }
+
+  /** URLs / paths of the blocklists AdGuard is subscribed to. Null when unreachable. */
+  public static async getFilterUrls(): Promise<string[] | null> {
+    try {
+      const res = await this.call('/control/filtering/status');
+      if (!res.ok) return null;
+      const data: any = await res.json();
+      return Array.isArray(data.filters) ? data.filters.map((f: { url: string }) => f.url) : [];
+    } catch {
+      return null;
+    }
+  }
+
+  /** Subscribe to a blocklist (URL or a file path AdGuard may read); AdGuard loads it right away. */
+  public static async addFilterUrl(name: string, url: string): Promise<boolean> {
+    try {
+      const res = await this.call('/control/filtering/add_url', { method: 'POST', body: JSON.stringify({ name, url, whitelist: false }) });
+      if (!res.ok) console.warn(`[AdGuard] blocklist ${url} rejected: ${(await res.text()).trim()}`);
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Re-read every blocklist (picks up a rewritten local file). */
+  public static async refreshFilters(): Promise<boolean> {
+    try {
+      const res = await this.call('/control/filtering/refresh', { method: 'POST', body: JSON.stringify({ whitelist: false }) });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
   /** Custom filtering rules (the "User rules" box in AdGuard). Null when unreachable. */
   public static async getUserRules(): Promise<string[] | null> {
     try {
@@ -228,6 +290,7 @@ export class AdGuardService {
       const res = existingName
         ? await this.call('/control/clients/update', { method: 'POST', body: JSON.stringify({ name: existingName, data: client }) })
         : await this.call('/control/clients/add', { method: 'POST', body: JSON.stringify(client) });
+      if (!res.ok) console.warn(`[AdGuard] client ${client.name} rejected: ${(await res.text()).trim()}`);
       return res.ok;
     } catch {
       return false;

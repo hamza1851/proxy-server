@@ -34,6 +34,7 @@ export const DeviceServiceMatrix: React.FC = () => {
                   <span id={labelId} className={cn('text-xs font-hud font-semibold block truncate', isBlocked ? 'text-white' : 'text-cyber-mu')}>
                     {srv.shortName}
                   </span>
+                  {srv.deviceHint && <span className="text-[9px] text-cyber-mu block leading-tight">{srv.deviceHint}</span>}
                   {global && <span className="text-[9px] text-cyber-amber tracking-wider uppercase">also blocked globally</span>}
                 </div>
               </div>
