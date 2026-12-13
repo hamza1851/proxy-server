@@ -178,6 +178,18 @@ export class AdGuardService {
     }
   }
 
+  /** Global Safe Browsing, copied into clients that need their own settings. Null when unreachable. */
+  public static async getSafeBrowsing(): Promise<boolean | null> {
+    try {
+      const res = await this.call('/control/safebrowsing/status');
+      if (!res.ok) return null;
+      const { enabled }: any = await res.json();
+      return Boolean(enabled);
+    } catch {
+      return null;
+    }
+  }
+
   /** Custom filtering rules (the "User rules" box in AdGuard). Null when unreachable. */
   public static async getUserRules(): Promise<string[] | null> {
     try {
