@@ -5,8 +5,8 @@ import { isDbConnected } from '../db/connection.js';
 import { ConfigService } from './configService.js';
 import { CLIENT_ID_RE, clientNameModifier, nextAllowedClients } from './dnsDevice.js';
 import { Device } from '../types/index.js';
-import { toAdGuardServices } from './serviceMap.js';
-import { BYPASS_TAG, getBypassRules } from './bypassList.js';
+import { FORCED_SAFE_SEARCH, toAdGuardServices } from './serviceMap.js';
+import { ADGUARD_FILTER_PATH, BYPASS_TAG, STRICT_TAG, writeDeviceBlocklist } from './deviceBlocklist.js';
 
 /**
  * Everything this panel writes into AdGuard's "custom filtering rules" lives between two marker lines.
@@ -21,15 +21,14 @@ const BEGIN = '! >>> CYBERPROXY MANAGED BLOCK (generated – edit in the panel, 
 const END = '! <<< CYBERPROXY MANAGED BLOCK';
 const KS_MARK = '! KILLSWITCH:ON';
 const KS_RULE = '/.*/';
-// key order matches AdGuard's client JSON so the unchanged-client check compares equal
-const FORCED_SAFE_SEARCH = { enabled: true, bing: true, duckduckgo: true, ecosia: true, google: true, pixabay: true, yandex: true, youtube: true };
 
 const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/;
 const IP_RE = /^(\d{1,3}\.){3}\d{1,3}$/;
 /** Device.ip is a WireGuard IP or, for no-app devices, an AdGuard ClientID. */
 const hasClientKey = (d: Device): boolean => (d.kind === 'dns' ? CLIENT_ID_RE : IP_RE).test(d.ip);
-/** Device has the "bypass" toggle on: proxy/VPN/encrypted-DNS sites are blocked for it via BYPASS_TAG. */
-const wantsBypassBlock = (d: Device): boolean => !d.bypassed && hasClientKey(d) && d.blockedServices.includes('bypass');
+/** AdGuard tag that switches the device blocklist on: adult is strict (everything), the proxy toggle alone gets the bypass list. */
+const blocklistTags = (d: Device): string[] =>
+  d.bypassed ? [] : d.blockedServices.includes('adult') ? [STRICT_TAG] : d.blockedServices.includes('bypass') ? [BYPASS_TAG] : [];
 const clientRef = (d: Device): string => (d.kind === 'dns' ? clientNameModifier(d.name) : d.ip);
 
 // on by default; set ENFORCE_RULES=false to make the panel read-only towards AdGuard
@@ -88,8 +87,6 @@ export class RuleSyncService {
         if (d.curfew?.active) lines.push(`${KS_RULE}$client=${clientRef(d)}`);
         for (const dom of d.customRules || []) if (DOMAIN_RE.test(dom)) lines.push(`||${dom}^$client=${clientRef(d)}`);
       }
-      // ~16k rules scoped by $ctag, so they only go in while some device actually uses the toggle
-      if (devices.some(wantsBypassBlock)) lines.push(...(await getBypassRules()));
     }
     return lines;
   }
@@ -123,10 +120,16 @@ export class RuleSyncService {
       AdGuardService.getServiceCatalog(),
       AdGuardService.getSafeBrowsing()
     ]);
-    if (!existing || !live || !catalog || safebrowsing === null) return;
+    if (!existing || !live || !catalog || safebrowsing === null) {
+      console.warn('[RuleSync] skipped device sync: could not read', Object.entries({ clients: existing, blockedServices: live || null, catalog, safebrowsing }).filter(([, v]) => v === null).map(([k]) => k).join(', '));
+      return;
+    }
     for (const d of devices) {
       if (!hasClientKey(d)) continue;
-      const current = existing.find((c) => Array.isArray(c.ids) && c.ids.includes(d.ip));
+      // by id, else by name: AdGuard names are unique, and a device that changed id (WireGuard → no-app) keeps its old client
+      const current =
+        existing.find((c) => Array.isArray(c.ids) && c.ids.includes(d.ip)) ??
+        existing.find((c) => c.name === d.name && !(c.ids || []).some((id: string) => devices.some((o) => o.ip === id)));
       const blocked_services = toAdGuardServices([...globalServices, ...d.blockedServices], catalog);
       // adult has no AdGuard service: Parental Control (adult-site list) + forced Safe Search, both per-client only with use_global_settings off
       const desired: Record<string, unknown> = d.bypassed
@@ -134,10 +137,10 @@ export class RuleSyncService {
         : d.blockedServices.includes('adult')
           ? { use_global_settings: false, filtering_enabled: true, parental_enabled: true, safebrowsing_enabled: safebrowsing, safe_search: FORCED_SAFE_SEARCH, use_global_blocked_services: false, blocked_services }
           : { use_global_settings: true, filtering_enabled: true, use_global_blocked_services: false, blocked_services };
-      // keep tags set by hand in AdGuard; only BYPASS_TAG is ours
-      desired.tags = [...(current?.tags || []).filter((t: string) => t !== BYPASS_TAG), ...(wantsBypassBlock(d) ? [BYPASS_TAG] : [])].sort();
+      // keep tags set by hand in AdGuard; only the blocklist tags are ours
+      desired.tags = [...(current?.tags || []).filter((t: string) => t !== STRICT_TAG && t !== BYPASS_TAG), ...blocklistTags(d)].sort();
       const normalized = current && { ...current, blocked_services: [...(current.blocked_services || [])].sort(), tags: [...(current.tags || [])].sort() };
-      const same = normalized && normalized.name === d.name && Object.entries(desired).every(([k, v]) => JSON.stringify(normalized[k]) === JSON.stringify(v));
+      const same = normalized && normalized.name === d.name && JSON.stringify(normalized.ids) === JSON.stringify([d.ip]) && Object.entries(desired).every(([k, v]) => JSON.stringify(normalized[k]) === JSON.stringify(v));
       if (same) continue;
       const body = { ...(current || { filtering_enabled: true, parental_enabled: false, safebrowsing_enabled: false, tags: [], upstreams: [] }), name: d.name, ids: [d.ip], ...desired };
       if (!(await AdGuardService.upsertClient(body, current?.name))) console.warn(`[RuleSync] AdGuard rejected client update for ${d.name}`);
@@ -150,6 +153,21 @@ export class RuleSyncService {
     if (!list) return;
     const next = nextAllowedClients(list.allowed_clients || [], devices.filter((d) => d.kind === 'dns').map((d) => d.ip));
     if (next && !(await AdGuardService.setAccessList({ ...list, allowed_clients: next }))) console.warn('[RuleSync] AdGuard rejected the access list update');
+  }
+
+  /** Keep the device-scoped blocklist file current and AdGuard subscribed to it. */
+  private static async syncDeviceBlocklist(): Promise<void> {
+    let changed: boolean;
+    try {
+      changed = await writeDeviceBlocklist();
+    } catch (err) {
+      console.warn('[RuleSync] could not write the device blocklist:', err instanceof Error ? err.message : err);
+      return;
+    }
+    const urls = await AdGuardService.getFilterUrls();
+    if (!urls) return;
+    if (!urls.includes(ADGUARD_FILTER_PATH)) await AdGuardService.addFilterUrl('CyberProxy device rules', ADGUARD_FILTER_PATH);
+    else if (changed && !(await AdGuardService.refreshFilters())) console.warn('[RuleSync] AdGuard did not reload the device blocklist');
   }
 
   /** Point AdGuard's "blocked" answer at the panel so the custom block screen is what users actually see. */
@@ -175,6 +193,7 @@ export class RuleSyncService {
       await this.syncClients();
       await this.syncAccess();
       await this.syncBlockPage();
+      await this.syncDeviceBlocklist();
     });
   }
 

@@ -113,6 +113,8 @@ services:
     volumes:
       # wg-easy client list = the panel's real device list
       - ./wireguard-data:/etc/wireguard:ro
+      # device-scoped blocklist the panel writes and AdGuard reads (AdGuard's work/userfilters/)
+      - ./adguard-work/userfilters:/adguard-userfilters
     networks:
       proxy_net:
         ipv4_address: 10.2.0.50

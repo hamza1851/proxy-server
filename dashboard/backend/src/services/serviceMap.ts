@@ -19,3 +19,26 @@ export const toAdGuardServices = (ids: string[], catalog: CatalogService[]): str
   }
   return [...out].sort();
 };
+
+/** Panel toggles that stand for a whole AdGuard service group. */
+const PANEL_GROUPS = ['gambling', 'gaming'];
+
+/** Safe Search on for every engine AdGuard supports; key order matches AdGuard's JSON so equality checks hold. */
+export const FORCED_SAFE_SEARCH = { enabled: true, bing: true, duckduckgo: true, ecosia: true, google: true, pixabay: true, yandex: true, youtube: true };
+
+/**
+ * Inverse of toAdGuardServices for the global list: AdGuard ids → panel toggles.
+ * A group toggle is on when every service of the group is blocked; adult is on when Parental Control is.
+ */
+export const toPanelServices = (ids: string[], catalog: CatalogService[], parental: boolean): string[] => {
+  const out = new Set(ids);
+  for (const group of PANEL_GROUPS) {
+    const members = catalog.filter((s) => s.group_id === group).map((s) => s.id);
+    if (members.length && members.every((id) => out.has(id))) {
+      for (const id of members) out.delete(id);
+      out.add(group);
+    }
+  }
+  if (parental) out.add('adult');
+  return [...out].sort();
+};

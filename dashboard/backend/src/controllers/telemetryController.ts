@@ -12,7 +12,7 @@ export class TelemetryController {
       const [{ data: stats, live: statsLive }, devices, { data: blockedServices }, killswitch] = await Promise.all([
         AdGuardService.getStats(),
         DeviceService.getAll(),
-        AdGuardService.getBlockedServices(),
+        AdGuardService.getPanelServices(),
         RuleSyncService.getKillswitchState()
       ]);
 
