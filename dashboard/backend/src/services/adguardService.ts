@@ -1,5 +1,6 @@
 import { config } from '../config/index.js';
 import { QueryLogEntry } from '../types/index.js';
+import { CatalogService } from './serviceMap.js';
 
 const TIMEOUT_MS = 3000;
 
@@ -157,6 +158,35 @@ export class AdGuardService {
       return res.ok;
     } catch {
       return false;
+    }
+  }
+
+  private static catalog: CatalogService[] | null = null;
+
+  /** Every blocked-service id AdGuard knows, with its group. Cached: the payload carries icons and only changes with AdGuard upgrades. */
+  public static async getServiceCatalog(): Promise<CatalogService[] | null> {
+    if (this.catalog) return this.catalog;
+    try {
+      const res = await this.call('/control/blocked_services/all');
+      if (!res.ok) return null;
+      const data: any = await res.json();
+      if (!Array.isArray(data.blocked_services)) return null;
+      this.catalog = data.blocked_services.map((s: CatalogService) => ({ id: s.id, group_id: s.group_id }));
+      return this.catalog;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Global Safe Browsing, copied into clients that need their own settings. Null when unreachable. */
+  public static async getSafeBrowsing(): Promise<boolean | null> {
+    try {
+      const res = await this.call('/control/safebrowsing/status');
+      if (!res.ok) return null;
+      const { enabled }: any = await res.json();
+      return Boolean(enabled);
+    } catch {
+      return null;
     }
   }
 
