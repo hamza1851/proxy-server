@@ -37,6 +37,13 @@ export const nextAllowedClients = (current: string[], clientIds: string[]): stri
   return next;
 };
 
+/**
+ * AdGuard clients left behind by deleted no-app devices: every id is a ClientID that no panel device uses.
+ * ClientIDs belong to the panel (same rule as nextAllowedClients); clients with an IP are never touched.
+ */
+export const staleClientNames = (clients: Array<{ name: string; ids?: string[] }>, deviceIds: string[]): string[] =>
+  clients.filter((c) => c.ids?.length && c.ids.every((id) => CLIENT_ID_RE.test(id) && !deviceIds.includes(id))).map((c) => c.name);
+
 /** AdGuard `$client=` value for a persistent client name: quoted, with backslashes and quotes escaped. */
 export const clientNameModifier = (name: string): string => `'${name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
