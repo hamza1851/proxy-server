@@ -4,13 +4,14 @@ import { DeviceService } from '../services/deviceService.js';
 import { GlobalRuleModel } from '../db/models/GlobalRule.js';
 import { isDbConnected } from '../db/connection.js';
 import { RuleSyncService } from '../services/ruleSyncService.js';
+import { toAdGuardServices } from '../services/serviceMap.js';
 
 const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/;
 
 export class RulesController {
   public static async getBlockedServices(_req: Request, res: Response): Promise<void> {
     try {
-      const { data: services } = await AdGuardService.getBlockedServices();
+      const { data: services } = await AdGuardService.getPanelServices();
       let customRules: Array<{ domain: string; name?: string; category: string; enabled: boolean }> = [];
 
       if (isDbConnected()) {
@@ -47,7 +48,13 @@ export class RulesController {
         res.status(400).json({ error: 'Invalid service identifier' });
         return;
       }
-      const success = await AdGuardService.setBlockedServices(services);
+      const [catalog, parental] = await Promise.all([AdGuardService.getServiceCatalog(), AdGuardService.getParental()]);
+      const adult = services.includes('adult');
+      const success =
+        catalog !== null &&
+        parental !== null &&
+        (await AdGuardService.setBlockedServices(toAdGuardServices(services, catalog))) &&
+        (parental === adult || (await AdGuardService.setGlobalAdultBlock(adult)));
       if (!success) {
         res.status(502).json({ success: false, error: 'AdGuard Home did not accept the update' });
         return;

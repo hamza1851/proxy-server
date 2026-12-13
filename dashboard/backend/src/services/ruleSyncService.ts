@@ -5,7 +5,7 @@ import { isDbConnected } from '../db/connection.js';
 import { ConfigService } from './configService.js';
 import { CLIENT_ID_RE, clientNameModifier, nextAllowedClients } from './dnsDevice.js';
 import { Device } from '../types/index.js';
-import { toAdGuardServices } from './serviceMap.js';
+import { FORCED_SAFE_SEARCH, toAdGuardServices } from './serviceMap.js';
 import { BYPASS_TAG, getBypassRules } from './bypassList.js';
 
 /**
@@ -21,8 +21,6 @@ const BEGIN = '! >>> CYBERPROXY MANAGED BLOCK (generated – edit in the panel, 
 const END = '! <<< CYBERPROXY MANAGED BLOCK';
 const KS_MARK = '! KILLSWITCH:ON';
 const KS_RULE = '/.*/';
-// key order matches AdGuard's client JSON so the unchanged-client check compares equal
-const FORCED_SAFE_SEARCH = { enabled: true, bing: true, duckduckgo: true, ecosia: true, google: true, pixabay: true, yandex: true, youtube: true };
 
 const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/;
 const IP_RE = /^(\d{1,3}\.){3}\d{1,3}$/;

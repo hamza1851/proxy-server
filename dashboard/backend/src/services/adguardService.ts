@@ -1,6 +1,6 @@
 import { config } from '../config/index.js';
 import { QueryLogEntry } from '../types/index.js';
-import { CatalogService } from './serviceMap.js';
+import { CatalogService, FORCED_SAFE_SEARCH, toPanelServices } from './serviceMap.js';
 
 const TIMEOUT_MS = 3000;
 
@@ -188,6 +188,35 @@ export class AdGuardService {
     } catch {
       return null;
     }
+  }
+
+  /** Global Parental Control (AdGuard's adult-site list). Null when unreachable. */
+  public static async getParental(): Promise<boolean | null> {
+    try {
+      const res = await this.call('/control/parental/status');
+      if (!res.ok) return null;
+      const { enabled }: any = await res.json();
+      return Boolean(enabled);
+    } catch {
+      return null;
+    }
+  }
+
+  /** The panel's global adult toggle: Parental Control and Safe Search on every engine, together. */
+  public static async setGlobalAdultBlock(on: boolean): Promise<boolean> {
+    try {
+      const parental = await this.call(`/control/parental/${on ? 'enable' : 'disable'}`, { method: 'POST' });
+      const safeSearch = await this.call('/control/safesearch/settings', { method: 'PUT', body: JSON.stringify({ ...FORCED_SAFE_SEARCH, enabled: on }) });
+      return parental.ok && safeSearch.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Global blocks as panel toggles (gambling, gaming, adult…) instead of raw AdGuard ids. */
+  public static async getPanelServices(): Promise<Sourced<string[]>> {
+    const [{ data, live }, catalog, parental] = await Promise.all([this.getBlockedServices(), this.getServiceCatalog(), this.getParental()]);
+    return { data: toPanelServices(data, catalog || [], Boolean(parental)), live };
   }
 
   /** Custom filtering rules (the "User rules" box in AdGuard). Null when unreachable. */
