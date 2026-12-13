@@ -3,7 +3,7 @@ import { Plus, Trash2, Globe, Crosshair } from 'lucide-react';
 import { useDashboard } from '../../context/DashboardContext.js';
 import { Panel } from '../common/Panel.js';
 import { ServiceMono } from '../common/ServiceMono.js';
-import { SERVICES } from '../../lib/services.js';
+import { GLOBAL_SERVICES } from '../../lib/services.js';
 import { cn } from '../../lib/utils.js';
 
 const DOMAIN_RE = /^(?=.{1,253}$)(?!-)([a-z0-9-]{1,63}(?<!-)\.)+[a-z]{2,63}$/;
@@ -48,13 +48,13 @@ export const TargetMatrix: React.FC = () => {
     <Panel
       title="UNIVERSAL TARGET MATRIX"
       icon={<Crosshair className="w-4 h-4" />}
-      actions={<span className="cp-tag" data-tone="red">{blockedServices.length} / {SERVICES.length} blocked</span>}
+      actions={<span className="cp-tag" data-tone="red">{blockedServices.length} / {GLOBAL_SERVICES.length} blocked</span>}
       bodyClassName="space-y-4"
     >
       <p className="text-xs text-cyber-mu -mt-1">Global enforcement for every proxy client, unless a device has an explicit carrier bypass.</p>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        {SERVICES.map((srv) => {
+        {GLOBAL_SERVICES.map((srv) => {
           const isBlocked = blockedServices.includes(srv.id);
           return (
             <button
