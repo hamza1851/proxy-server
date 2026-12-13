@@ -6,6 +6,8 @@ export interface ServiceDef {
   /** 3-letter monogram shown on the tile */
   mono: string;
   tone: 'green' | 'cyan' | 'red' | 'amber';
+  /** No global AdGuard equivalent: shown only in a device's restriction matrix */
+  deviceOnly?: boolean;
 }
 
 /** Single source of truth for AdGuard blocked-service ids used across the UI + CLI. */
@@ -17,7 +19,9 @@ export const SERVICES: ServiceDef[] = [
   { id: 'adult', name: 'Adult & NSFW', shortName: 'Adult', category: 'Safety Protocol', mono: '18+', tone: 'red' },
   { id: 'gambling', name: 'Gambling & Bets', shortName: 'Gambling', category: 'Financial Risk', mono: 'BET', tone: 'amber' },
   { id: 'gaming', name: 'Online Gaming', shortName: 'Gaming', category: 'Bandwidth Drain', mono: 'GME', tone: 'cyan' },
-  { id: 'trackers', name: 'Telemetry & Ads', shortName: 'Trackers', category: 'Privacy Shields', mono: 'TRK', tone: 'green' }
+  { id: 'trackers', name: 'Telemetry & Ads', shortName: 'Trackers', category: 'Privacy Shields', mono: 'TRK', tone: 'green' },
+  { id: 'bypass', name: 'Web Proxies, VPN & Secure DNS', shortName: 'Proxy / VPN', category: 'Bypass Shield', mono: 'VPN', tone: 'amber', deviceOnly: true }
 ];
 
-export const SERVICE_IDS = SERVICES.map((s) => s.id);
+export const GLOBAL_SERVICES = SERVICES.filter((s) => !s.deviceOnly);
+export const SERVICE_IDS = GLOBAL_SERVICES.map((s) => s.id);
