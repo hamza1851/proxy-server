@@ -219,6 +219,39 @@ export class AdGuardService {
     return { data: toPanelServices(data, catalog || [], Boolean(parental)), live };
   }
 
+  /** URLs / paths of the blocklists AdGuard is subscribed to. Null when unreachable. */
+  public static async getFilterUrls(): Promise<string[] | null> {
+    try {
+      const res = await this.call('/control/filtering/status');
+      if (!res.ok) return null;
+      const data: any = await res.json();
+      return Array.isArray(data.filters) ? data.filters.map((f: { url: string }) => f.url) : [];
+    } catch {
+      return null;
+    }
+  }
+
+  /** Subscribe to a blocklist (URL or a file path AdGuard may read); AdGuard loads it right away. */
+  public static async addFilterUrl(name: string, url: string): Promise<boolean> {
+    try {
+      const res = await this.call('/control/filtering/add_url', { method: 'POST', body: JSON.stringify({ name, url, whitelist: false }) });
+      if (!res.ok) console.warn(`[AdGuard] blocklist ${url} rejected: ${(await res.text()).trim()}`);
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Re-read every blocklist (picks up a rewritten local file). */
+  public static async refreshFilters(): Promise<boolean> {
+    try {
+      const res = await this.call('/control/filtering/refresh', { method: 'POST', body: JSON.stringify({ whitelist: false }) });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
   /** Custom filtering rules (the "User rules" box in AdGuard). Null when unreachable. */
   public static async getUserRules(): Promise<string[] | null> {
     try {
