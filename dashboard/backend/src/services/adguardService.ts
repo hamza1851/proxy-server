@@ -298,6 +298,15 @@ export class AdGuardService {
     }
   }
 
+  public static async deleteClient(name: string): Promise<boolean> {
+    try {
+      const res = await this.call('/control/clients/delete', { method: 'POST', body: JSON.stringify({ name }) });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
   /** AdGuard access list (who may query at all). Null when unreachable. */
   public static async getAccessList(): Promise<{ allowed_clients: string[]; disallowed_clients: string[]; blocked_hosts: string[] } | null> {
     try {
