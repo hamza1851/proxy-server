@@ -11,7 +11,7 @@ export interface CatalogService {
  * AdGuard rejects a whole client update if one id is unknown, so every id must come from its catalog:
  *  - real ids (tiktok, youtube…) pass through
  *  - category ids (gambling, gaming) expand to every service in that AdGuard group
- *  - ids with no AdGuard service (adult, strict, trackers) are dropped; they are enforced through other AdGuard settings
+ *  - ids with no AdGuard service (adult, strict, trackers, threats) are dropped; they are enforced through other AdGuard settings
  */
 export const toAdGuardServices = (ids: string[], catalog: CatalogService[]): string[] => {
   const known = new Set(catalog.map((s) => s.id));
@@ -32,7 +32,7 @@ export const FORCED_SAFE_SEARCH = { enabled: true, bing: true, duckduckgo: true,
 /**
  * Inverse of toAdGuardServices for the global list: AdGuard ids → panel toggles.
  * A group toggle is on when every service of the group is blocked; `switchedOn` are toggles backed by other
- * AdGuard settings (adult = Parental Control, strict = Safe Search, trackers = the ads & trackers filter) that are currently on.
+ * AdGuard settings (adult = Parental Control, strict = Safe Search, trackers = the ads & trackers filter, threats = Safe Browsing + the threat list) that are currently on.
  */
 export const toPanelServices = (ids: string[], catalog: CatalogService[], switchedOn: string[]): string[] => {
   const out = new Set(ids);

@@ -129,6 +129,7 @@ export const DeviceRoster: React.FC = () => {
                         <ShieldCheck className="w-2.5 h-2.5" aria-hidden /> Proxy shielded
                       </span>
                     )}
+                    {device.allowThreats && <span className="cp-tag" data-tone="red"><ShieldAlert className="w-2.5 h-2.5" aria-hidden /> Threats allowed</span>}
                     {isCurfewActive && <StatusBadge status="frozen" label={scheduledOnly ? 'SCHEDULED CURFEW' : 'CURFEW LOCKDOWN'} />}
                   </div>
                 </button>
