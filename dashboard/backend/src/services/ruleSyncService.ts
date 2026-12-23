@@ -6,7 +6,7 @@ import { ConfigService } from './configService.js';
 import { CLIENT_ID_RE, clientNameModifier, nextAllowedClients, staleClientNames } from './dnsDevice.js';
 import { Device } from '../types/index.js';
 import { FORCED_SAFE_SEARCH, INSTAGRAM_MEDIA_ALLOW, needsInstagramMedia, toAdGuardServices } from './serviceMap.js';
-import { ADGUARD_FILTER_PATH, BYPASS_TAG, STRICT_TAG, writeDeviceBlocklist } from './deviceBlocklist.js';
+import { ADGUARD_FILTER_PATH, ADULT_TAG, blocklistTags, BYPASS_TAG, STRICT_TAG, writeDeviceBlocklist } from './deviceBlocklist.js';
 
 /**
  * Everything this panel writes into AdGuard's "custom filtering rules" lives between two marker lines.
@@ -26,9 +26,7 @@ const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/;
 const IP_RE = /^(\d{1,3}\.){3}\d{1,3}$/;
 /** Device.ip is a WireGuard IP or, for no-app devices, an AdGuard ClientID. */
 const hasClientKey = (d: Device): boolean => (d.kind === 'dns' ? CLIENT_ID_RE : IP_RE).test(d.ip);
-/** AdGuard tag that switches the device blocklist on: adult is strict (everything), the proxy toggle alone gets the bypass list. */
-const blocklistTags = (d: Device): string[] =>
-  d.bypassed ? [] : d.blockedServices.includes('adult') ? [STRICT_TAG] : d.blockedServices.includes('bypass') ? [BYPASS_TAG] : [];
+const PANEL_TAGS = [ADULT_TAG, STRICT_TAG, BYPASS_TAG];
 const clientRef = (d: Device): string => (d.kind === 'dns' ? clientNameModifier(d.name) : d.ip);
 
 // on by default; set ENFORCE_RULES=false to make the panel read-only towards AdGuard
@@ -115,17 +113,20 @@ export class RuleSyncService {
    * Clients are matched by IP / ClientID, so a rename in wg-easy updates the existing client instead of duplicating it.
    */
   private static async syncClients(): Promise<void> {
-    const [existing, devices, { data: globalServices, live }, catalog, safebrowsing] = await Promise.all([
+    const [existing, devices, { data: globalServices, live }, catalog, safebrowsing, parental, safeSearch] = await Promise.all([
       AdGuardService.getClients(),
       DeviceService.getAll(),
       AdGuardService.getBlockedServices(),
       AdGuardService.getServiceCatalog(),
-      AdGuardService.getSafeBrowsing()
+      AdGuardService.getSafeBrowsing(),
+      AdGuardService.getParental(),
+      AdGuardService.getSafeSearch()
     ]);
-    if (!existing || !live || !catalog || safebrowsing === null) {
-      console.warn('[RuleSync] skipped device sync: could not read', Object.entries({ clients: existing, blockedServices: live || null, catalog, safebrowsing }).filter(([, v]) => v === null).map(([k]) => k).join(', '));
+    if (!existing || !live || !catalog || safebrowsing === null || parental === null || safeSearch === null) {
+      console.warn('[RuleSync] skipped device sync: could not read', Object.entries({ clients: existing, blockedServices: live || null, catalog, safebrowsing, parental, safeSearch }).filter(([, v]) => v === null).map(([k]) => k).join(', '));
       return;
     }
+    const globalToggles = [...(parental ? ['adult'] : []), ...(safeSearch ? ['strict'] : [])];
     const matched = new Set<string>();
     for (const d of devices) {
       if (!hasClientKey(d)) continue;
@@ -135,14 +136,17 @@ export class RuleSyncService {
         existing.find((c) => c.name === d.name && !(c.ids || []).some((id: string) => devices.some((o) => o.ip === id)));
       if (current) matched.add(current.name);
       const blocked_services = toAdGuardServices([...globalServices, ...d.blockedServices], catalog);
-      // adult has no AdGuard service: Parental Control (adult-site list) + forced Safe Search, both per-client only with use_global_settings off
+      const toggles = d.bypassed ? [] : [...globalToggles, ...d.blockedServices];
+      const adult = toggles.includes('adult');
+      const strict = toggles.includes('strict');
+      // neither has an AdGuard service: adult is Parental Control, strict is forced Safe Search, both per-client only with use_global_settings off
       const desired: Record<string, unknown> = d.bypassed
         ? { use_global_settings: false, filtering_enabled: false, parental_enabled: false, safebrowsing_enabled: false, use_global_blocked_services: false, blocked_services: [] }
-        : d.blockedServices.includes('adult')
-          ? { use_global_settings: false, filtering_enabled: true, parental_enabled: true, safebrowsing_enabled: safebrowsing, safe_search: FORCED_SAFE_SEARCH, use_global_blocked_services: false, blocked_services }
+        : adult || strict
+          ? { use_global_settings: false, filtering_enabled: true, parental_enabled: adult, safebrowsing_enabled: safebrowsing, safe_search: { ...FORCED_SAFE_SEARCH, enabled: strict }, use_global_blocked_services: false, blocked_services }
           : { use_global_settings: true, filtering_enabled: true, use_global_blocked_services: false, blocked_services };
       // keep tags set by hand in AdGuard; only the blocklist tags are ours
-      desired.tags = [...(current?.tags || []).filter((t: string) => t !== STRICT_TAG && t !== BYPASS_TAG), ...blocklistTags(d)].sort();
+      desired.tags = [...(current?.tags || []).filter((t: string) => !PANEL_TAGS.includes(t)), ...blocklistTags(toggles)].sort();
       const normalized = current && { ...current, blocked_services: [...(current.blocked_services || [])].sort(), tags: [...(current.tags || [])].sort() };
       const same = normalized && normalized.name === d.name && JSON.stringify(normalized.ids) === JSON.stringify([d.ip]) && Object.entries(desired).every(([k, v]) => JSON.stringify(normalized[k]) === JSON.stringify(v));
       if (same) continue;

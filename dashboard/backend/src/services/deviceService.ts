@@ -93,6 +93,10 @@ export class DeviceService {
   }
 
   public static normalizeDevice(raw: any): Device {
+    const blockedServices: string[] = Array.isArray(raw.blockedServices) ? raw.blockedServices : [];
+    const strictSeparate = Boolean(raw.strictSeparate);
+    // adult used to include strict: keep both on until the operator next changes this device's toggles
+    const keepsStrict = !strictSeparate && blockedServices.includes('adult') && !blockedServices.includes('strict');
     const rawCurfew = raw.curfew || {};
     const rawSplash = raw.customSplash || raw.blockPageConfig || {};
 
@@ -105,7 +109,8 @@ export class DeviceService {
       os: String(raw.os || (raw.name?.toLowerCase().includes('phone') ? 'ios' : 'device')),
       status: raw.status === 'offline' ? 'offline' : 'online',
       bypassed: Boolean(raw.bypassed),
-      blockedServices: Array.isArray(raw.blockedServices) ? raw.blockedServices : [],
+      blockedServices: keepsStrict ? [...blockedServices, 'strict'] : blockedServices,
+      strictSeparate,
       customRules: Array.isArray(raw.customRules) ? raw.customRules : [],
       customSplash: {
         enabled: rawSplash.enabled !== undefined ? Boolean(rawSplash.enabled) : true,
@@ -120,7 +125,8 @@ export class DeviceService {
         endHour: Number(rawCurfew.endHour ?? 6),
         active: Boolean(rawCurfew.active),
         manualFreezeUntil: rawCurfew.manualFreezeUntil || rawCurfew.pausedUntil || null
-      }
+      },
+      logsClearedAt: raw.logsClearedAt || null
     };
   }
 
@@ -211,7 +217,8 @@ export class DeviceService {
     return all.find((d) => d.id === id);
   }
 
-  public static async update(id: string, updates: Partial<Device>): Promise<Device | null> {
+  public static async update(id: string, changes: Partial<Device>): Promise<Device | null> {
+    const updates = changes.blockedServices ? { ...changes, strictSeparate: true } : changes;
     if (isDbConnected()) {
       try {
         await DeviceModel.findOneAndUpdate({ id }, { $set: updates }, { upsert: true, new: true });
