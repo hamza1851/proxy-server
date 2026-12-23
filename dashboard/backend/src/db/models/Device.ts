@@ -32,6 +32,7 @@ const DeviceSchema = new Schema({
   bypassed: { type: Boolean, default: false },
   blockedServices: { type: [String], default: [] },
   strictSeparate: { type: Boolean, default: false },
+  allowThreats: { type: Boolean, default: false },
   customRules: { type: [String], default: [] },
   customSplash: { type: CustomSplashSchema, default: () => ({}) },
   curfew: { type: CurfewSchema, default: () => ({}) },

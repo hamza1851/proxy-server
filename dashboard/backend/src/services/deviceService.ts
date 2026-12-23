@@ -111,6 +111,7 @@ export class DeviceService {
       bypassed: Boolean(raw.bypassed),
       blockedServices: keepsStrict ? [...blockedServices, 'strict'] : blockedServices,
       strictSeparate,
+      allowThreats: raw.allowThreats === true,
       customRules: Array.isArray(raw.customRules) ? raw.customRules : [],
       customSplash: {
         enabled: rawSplash.enabled !== undefined ? Boolean(rawSplash.enabled) : true,
@@ -244,6 +245,13 @@ export class DeviceService {
 
   public static async toggleBypass(id: string, bypassed: boolean): Promise<Device | null> {
     const updated = await this.update(id, { bypassed });
+    RuleSyncService.syncSoon();
+    return updated;
+  }
+
+  public static async setAllowThreats(id: string, allowThreats: boolean): Promise<Device | null> {
+    if (!(await this.getById(id))) return null;
+    const updated = await this.update(id, { allowThreats });
     RuleSyncService.syncSoon();
     return updated;
   }
