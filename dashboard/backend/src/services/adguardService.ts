@@ -1,11 +1,22 @@
 import { config } from '../config/index.js';
 import { QueryLogEntry } from '../types/index.js';
+import { ADGUARD_THREAT_PATH, writeThreatList } from './deviceBlocklist.js';
 import { CatalogService, FORCED_SAFE_SEARCH, toPanelServices } from './serviceMap.js';
 
 const TIMEOUT_MS = 3000;
 
 /** AdGuard's default ads & trackers list: the global "trackers" toggle switches it. */
-const TRACKER_FILTER = { name: 'AdGuard DNS filter', url: 'https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt' };
+const TRACKER_FILTER: ListSource = { name: 'AdGuard DNS filter', url: 'https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt' };
+
+/** The global "threats" toggle switches this list together with Safe Browsing. */
+const THREAT_FILTER: ListSource = { name: 'CyberProxy threat list', url: ADGUARD_THREAT_PATH };
+/** AdGuard reads and compiles a list before it answers; the threat list has close to a million rules. */
+const LIST_LOAD_TIMEOUT_MS = 60_000;
+
+interface ListSource {
+  name: string;
+  url: string;
+}
 
 export interface FilterList {
   url: string;
@@ -13,7 +24,11 @@ export interface FilterList {
   enabled: boolean;
 }
 
-export const trackerFilterOn = (filters: FilterList[]): boolean => filters.some((f) => f.url === TRACKER_FILTER.url && f.enabled);
+const listOn = (filters: FilterList[], list: ListSource): boolean => filters.some((f) => f.url === list.url && f.enabled);
+export const threatListOn = (filters: FilterList[]): boolean => listOn(filters, THREAT_FILTER);
+export const trackerFilterOn = (filters: FilterList[]): boolean => listOn(filters, TRACKER_FILTER);
+/** On only when both layers are: half a shield must not look like a whole one. */
+export const threatShieldOn = (filters: FilterList[], safeBrowsing: boolean): boolean => safeBrowsing && threatListOn(filters);
 
 export interface Sourced<T> {
   data: T;
@@ -267,20 +282,36 @@ export class AdGuardService {
     }
   }
 
-  /** Global blocks as panel toggles (gambling, gaming, adult, strict, trackers…) instead of raw AdGuard ids. */
+  /** Global blocks as panel toggles (gambling, gaming, adult, strict, trackers, threats…) instead of raw AdGuard ids. */
   public static async getPanelServices(): Promise<Sourced<string[]>> {
-    const [{ data, live }, catalog, parental, safeSearch, filters] = await Promise.all([this.getBlockedServices(), this.getServiceCatalog(), this.getParental(), this.getSafeSearch(), this.getFilters()]);
-    const switchedOn = [...(parental ? ['adult'] : []), ...(safeSearch ? ['strict'] : []), ...(filters && trackerFilterOn(filters) ? ['trackers'] : [])];
+    const [{ data, live }, catalog, parental, safeSearch, safeBrowsing, filters] = await Promise.all([this.getBlockedServices(), this.getServiceCatalog(), this.getParental(), this.getSafeSearch(), this.getSafeBrowsing(), this.getFilters()]);
+    const switchedOn = [...(parental ? ['adult'] : []), ...(safeSearch ? ['strict'] : []), ...(filters && trackerFilterOn(filters) ? ['trackers'] : []), ...(filters && threatShieldOn(filters, Boolean(safeBrowsing)) ? ['threats'] : [])];
     return { data: toPanelServices(data, catalog || [], switchedOn), live };
   }
 
-  /** The panel's global trackers toggle: enable / disable AdGuard's ads & trackers list (subscribing to it if needed). */
-  public static async setGlobalTrackerBlock(on: boolean, filters: FilterList[]): Promise<boolean> {
-    const existing = filters.find((f) => f.url === TRACKER_FILTER.url);
-    if (!existing) return on ? this.addFilterUrl(TRACKER_FILTER.name, TRACKER_FILTER.url) : true;
+  /** The panel's global trackers toggle: AdGuard's ads & trackers list. */
+  public static setGlobalTrackerBlock(on: boolean, filters: FilterList[]): Promise<boolean> {
+    return this.setList(TRACKER_FILTER, on, filters);
+  }
+
+  /** The panel's global threats toggle: AdGuard Safe Browsing plus the threat list. */
+  public static async setThreatShield(on: boolean, filters: FilterList[]): Promise<boolean> {
+    try {
+      if (on) await writeThreatList();
+    } catch (err) {
+      console.warn('[AdGuard] could not get the threat list:', err instanceof Error ? err.message : err);
+      return false;
+    }
+    return (await this.post(`/control/safebrowsing/${on ? 'enable' : 'disable'}`)) && this.setList(THREAT_FILTER, on, filters);
+  }
+
+  /** Enable / disable a blocklist, subscribing to it if needed. */
+  private static async setList(list: ListSource, on: boolean, filters: FilterList[]): Promise<boolean> {
+    const existing = filters.find((f) => f.url === list.url);
+    if (!existing) return on ? this.addFilterUrl(list.name, list.url) : true;
     try {
       const body = { url: existing.url, whitelist: false, data: { name: existing.name, url: existing.url, enabled: on } };
-      const res = await this.call('/control/filtering/set_url', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(60_000) });
+      const res = await this.call('/control/filtering/set_url', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(LIST_LOAD_TIMEOUT_MS) });
       return res.ok;
     } catch {
       return false;
@@ -302,7 +333,7 @@ export class AdGuardService {
   /** Subscribe to a blocklist (URL or a file path AdGuard may read); AdGuard loads it right away. */
   public static async addFilterUrl(name: string, url: string): Promise<boolean> {
     try {
-      const res = await this.call('/control/filtering/add_url', { method: 'POST', body: JSON.stringify({ name, url, whitelist: false }) });
+      const res = await this.call('/control/filtering/add_url', { method: 'POST', body: JSON.stringify({ name, url, whitelist: false }), signal: AbortSignal.timeout(LIST_LOAD_TIMEOUT_MS) });
       if (!res.ok) console.warn(`[AdGuard] blocklist ${url} rejected: ${(await res.text()).trim()}`);
       return res.ok;
     } catch {

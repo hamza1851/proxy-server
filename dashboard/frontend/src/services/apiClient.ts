@@ -131,6 +131,13 @@ export class ApiClient {
     });
   }
 
+  public static async setAllowThreats(id: string, allowed: boolean): Promise<{ success: boolean; device: Device }> {
+    return this.request(`/devices/${id}/allow-threats`, {
+      method: 'POST',
+      body: JSON.stringify({ allowed })
+    });
+  }
+
   public static async freezeDevice(id: string, durationMinutes: number): Promise<{ success: boolean; device: Device }> {
     return this.request(`/devices/${id}/freeze`, {
       method: 'POST',

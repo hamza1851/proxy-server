@@ -30,6 +30,8 @@ export interface Device {
   blockedServices: string[];
   /** False on devices saved before strict filtering got its own toggle, when adult included it. */
   strictSeparate: boolean;
+  /** Opted out of the global malware & phishing protection. */
+  allowThreats: boolean;
   customRules: string[];
   customSplash: CustomSplashConfig;
   curfew: CurfewConfig;

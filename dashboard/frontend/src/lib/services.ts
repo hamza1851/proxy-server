@@ -25,6 +25,7 @@ export const SERVICES: ServiceDef[] = [
   { id: 'gambling', name: 'Gambling & Bets', shortName: 'Gambling', category: 'Financial Risk', mono: 'BET', tone: 'amber' },
   { id: 'gaming', name: 'Online Gaming', shortName: 'Gaming', category: 'Bandwidth Drain', mono: 'GME', tone: 'cyan' },
   { id: 'trackers', name: 'Telemetry & Ads', shortName: 'Trackers', category: 'Privacy Shields', mono: 'TRK', tone: 'green', globalOnly: true },
+  { id: 'threats', name: 'Malware & Phishing', shortName: 'Threats', category: 'Threat Shield', mono: 'MAL', tone: 'green', globalOnly: true, hint: 'Blocks known malware, phishing, scam and botnet sites' },
   { id: 'bypass', name: 'Web Proxies, VPN & Secure DNS', shortName: 'Proxy / VPN', category: 'Bypass Shield', mono: 'VPN', tone: 'amber', deviceOnly: true, hint: 'Web proxies, VPN apps & private DNS' }
 ];
 

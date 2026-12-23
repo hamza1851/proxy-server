@@ -3,6 +3,7 @@ import { SlidersHorizontal } from 'lucide-react';
 import { useDashboard } from '../../context/DashboardContext.js';
 import { Panel } from '../common/Panel.js';
 import { ServiceMono } from '../common/ServiceMono.js';
+import { AllowThreatsSwitch } from './AllowThreatsSwitch.js';
 import { DEVICE_SERVICES } from '../../lib/services.js';
 import { cn } from '../../lib/utils.js';
 
@@ -50,6 +51,7 @@ export const DeviceServiceMatrix: React.FC = () => {
           );
         })}
       </ul>
+      <AllowThreatsSwitch key={selectedDevice.id} device={selectedDevice} />
     </Panel>
   );
 };
