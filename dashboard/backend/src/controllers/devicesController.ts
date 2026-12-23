@@ -169,6 +169,25 @@ export class DevicesController {
     }
   }
 
+  public static async setAllowThreats(req: Request, res: Response): Promise<void> {
+    const { allowed } = req.body;
+    // strict: a malformed request must never switch protection off
+    if (typeof allowed !== 'boolean') {
+      res.status(400).json({ error: 'allowed must be true or false' });
+      return;
+    }
+    try {
+      const updated = await DeviceService.setAllowThreats(req.params.id, allowed);
+      if (!updated) {
+        res.status(404).json({ error: 'Device not found' });
+        return;
+      }
+      res.json({ success: true, device: updated });
+    } catch {
+      res.status(500).json({ error: 'Failed to update malware protection' });
+    }
+  }
+
   public static async freezeDevice(req: Request, res: Response): Promise<void> {
     try {
       const { durationMinutes = 30 } = req.body;

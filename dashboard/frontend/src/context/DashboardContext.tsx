@@ -52,6 +52,7 @@ interface DashboardContextType {
   selectDevice: (id: string) => void;
   toggleKillswitch: () => Promise<void>;
   toggleDeviceBypass: (id: string, bypassed: boolean) => Promise<void>;
+  setAllowThreats: (id: string, allowed: boolean) => Promise<void>;
   freezeDevice: (id: string, minutes: number) => Promise<void>;
   addDevice: (name: string, kind: DeviceKind) => Promise<boolean>;
   removeDevice: (id: string) => Promise<boolean>;
@@ -377,6 +378,12 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (ok) await quiet(fetchDevices)();
   };
 
+  const setAllowThreats = async (id: string, allowed: boolean) => {
+    playBeep(allowed ? 500 : 900, 0.08);
+    const ok = await act('Malware protection', () => ApiClient.setAllowThreats(id, allowed), allowed ? 'Threats allowed on this device' : 'Malware protection restored');
+    if (ok) await quiet(fetchDevices)();
+  };
+
   const freezeDevice = async (id: string, minutes: number) => {
     playAlarm();
     const ok = await act(
@@ -539,6 +546,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         selectDevice,
         toggleKillswitch,
         toggleDeviceBypass,
+        setAllowThreats,
         freezeDevice,
         addDevice,
         removeDevice,

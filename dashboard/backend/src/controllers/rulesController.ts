@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { AdGuardService, trackerFilterOn } from '../services/adguardService.js';
+import { AdGuardService, threatShieldOn, trackerFilterOn } from '../services/adguardService.js';
 import { DeviceService } from '../services/deviceService.js';
 import { GlobalRuleModel } from '../db/models/GlobalRule.js';
 import { isDbConnected } from '../db/connection.js';
@@ -48,19 +48,22 @@ export class RulesController {
         res.status(400).json({ error: 'Invalid service identifier' });
         return;
       }
-      const [catalog, parental, safeSearch, filters] = await Promise.all([AdGuardService.getServiceCatalog(), AdGuardService.getParental(), AdGuardService.getSafeSearch(), AdGuardService.getFilters()]);
+      const [catalog, parental, safeSearch, safeBrowsing, filters] = await Promise.all([AdGuardService.getServiceCatalog(), AdGuardService.getParental(), AdGuardService.getSafeSearch(), AdGuardService.getSafeBrowsing(), AdGuardService.getFilters()]);
       const adult = services.includes('adult');
       const strict = services.includes('strict');
       const trackers = services.includes('trackers');
+      const threats = services.includes('threats');
       const success =
         catalog !== null &&
         parental !== null &&
         safeSearch !== null &&
+        safeBrowsing !== null &&
         filters !== null &&
         (await AdGuardService.setBlockedServices(toAdGuardServices(services, catalog))) &&
         (parental === adult || (await AdGuardService.setParental(adult))) &&
         (safeSearch === strict || (await AdGuardService.setSafeSearch(strict))) &&
-        (trackerFilterOn(filters) === trackers || (await AdGuardService.setGlobalTrackerBlock(trackers, filters)));
+        (trackerFilterOn(filters) === trackers || (await AdGuardService.setGlobalTrackerBlock(trackers, filters))) &&
+        (threatShieldOn(filters, safeBrowsing) === threats || (await AdGuardService.setThreatShield(threats, filters)));
       if (!success) {
         res.status(502).json({ success: false, error: 'AdGuard Home did not accept the update' });
         return;

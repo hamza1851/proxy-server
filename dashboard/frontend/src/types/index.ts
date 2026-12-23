@@ -28,6 +28,8 @@ export interface Device {
   status: 'online' | 'offline';
   bypassed: boolean;
   blockedServices: string[];
+  /** Opted out of the global malware & phishing protection. */
+  allowThreats: boolean;
   customRules: string[];
   customSplash: CustomSplashConfig;
   curfew: CurfewConfig;
