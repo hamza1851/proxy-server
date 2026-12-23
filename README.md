@@ -336,6 +336,7 @@ The backend reaches AdGuard on `localhost:8080` and completes its first-run wiza
 
 ## Security model
 
+- **Devices never contact AdGuard's servers.** Adult and malware blocks answer `0.0.0.0` instead of AdGuard's own block hosts. The Adult and Malware & Phishing checks do ask AdGuard's servers, but the question comes from your server and holds only part of a hash of the site name, never the device.
 - **Panel traffic is encrypted.** Caddy terminates TLS 1.2/1.3 (HTTP/2 + HTTP/3) in front of the panel; the panel itself publishes no port. `PANEL_TLS_MODE` in `.env` selects the certificate: `dns` (recommended – trusted Let's Encrypt certificate through a Cloudflare DNS challenge, needs no open port 80/443), `acme` (HTTP challenge, needs ports 80+443) or `internal` (self-signed; import `caddy-data/caddy/pki/authorities/local/root.crt` once per device, otherwise you click through a warning, which is exactly what a man-in-the-middle needs).
 
 ### Trusted HTTPS on your own subdomain (Cloudflare DNS challenge)

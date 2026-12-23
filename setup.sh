@@ -109,6 +109,13 @@ fi
 echo "[+] Building and starting containers..."
 docker compose up -d --build
 
+# The panel creates AdGuard's config on first start; the privacy setting in the adguardhome entrypoint applies from the next one
+for _ in $(seq 60); do
+    docker compose exec -T adguardhome test -s /opt/adguardhome/conf/AdGuardHome.yaml 2>/dev/null && break
+    sleep 2
+done
+docker compose restart adguardhome
+
 source .env
 DASH_PORT=${DASHBOARD_PORT:-8888}
 echo ""
