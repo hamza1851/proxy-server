@@ -5,6 +5,7 @@ import {
   DnsSetup,
   QueryLogEntry,
   DeviceMonitoringStats,
+  DeviceActivity,
   CustomSplashConfig,
   CustomWebsiteRule,
   AuthResponse,
@@ -139,6 +140,10 @@ export class ApiClient {
 
   public static async getDeviceMonitoring(id: string): Promise<DeviceMonitoringStats> {
     return this.request<DeviceMonitoringStats>(`/devices/${id}/monitoring`);
+  }
+
+  public static async getDeviceActivity(id: string, since: Date): Promise<DeviceActivity> {
+    return this.request<DeviceActivity>(`/devices/${id}/activity?since=${since.toISOString()}`);
   }
 
   public static async getBlockedServices(): Promise<{ services: string[]; customWebsites: CustomWebsiteRule[] }> {

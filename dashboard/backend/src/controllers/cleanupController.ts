@@ -1,5 +1,9 @@
 import { Request, Response } from 'express';
-import { CleanupService } from '../services/cleanupService.js';
+import { CleanupService, PurgeOptions } from '../services/cleanupService.js';
+import { DeviceService } from '../services/deviceService.js';
+
+/** Undefined when not given; NaN for anything that is not a number. */
+const parseDays = (raw: unknown): number | undefined => (raw === undefined || raw === null || raw === '' ? undefined : Number(raw));
 
 export class CleanupController {
   public static async getStorageStats(_req: Request, res: Response): Promise<void> {
@@ -13,43 +17,33 @@ export class CleanupController {
   }
 
   public static async purgeGlobal(req: Request, res: Response): Promise<void> {
-    try {
-      const { deviceId, clientIp, olderThanDays } = req.body;
-      const parsedDays = olderThanDays !== undefined && olderThanDays !== null && olderThanDays !== ''
-        ? Number(olderThanDays)
-        : undefined;
-
-      const result = await CleanupService.purgeMonitoringData({
-        deviceId: deviceId && deviceId !== 'all' ? String(deviceId) : undefined,
-        clientIp: clientIp ? String(clientIp) : undefined,
-        olderThanDays: parsedDays
-      });
-
-      res.json(result);
-    } catch (err) {
-      console.error('[CleanupController] Error executing global purge:', err);
-      res.status(500).json({ error: 'Failed to execute monitoring cleanup job' });
-    }
+    const { deviceId, clientIp, olderThanDays } = req.body;
+    await CleanupController.purge(res, {
+      deviceId: deviceId && deviceId !== 'all' ? String(deviceId) : undefined,
+      clientIp: clientIp ? String(clientIp) : undefined,
+      olderThanDays: parseDays(olderThanDays)
+    });
   }
 
   public static async purgeDevice(req: Request, res: Response): Promise<void> {
+    // a device-level purge drops everything unless a number of days is given
+    await CleanupController.purge(res, { deviceId: req.params.id, olderThanDays: parseDays(req.body.olderThanDays) ?? 0 });
+  }
+
+  private static async purge(res: Response, options: PurgeOptions): Promise<void> {
+    if (options.olderThanDays !== undefined && !(options.olderThanDays >= 0)) {
+      res.status(400).json({ error: 'olderThanDays must be 0 or more' });
+      return;
+    }
     try {
-      const { id } = req.params;
-      const { olderThanDays } = req.body;
-
-      const parsedDays = olderThanDays !== undefined && olderThanDays !== null && olderThanDays !== ''
-        ? Number(olderThanDays)
-        : 0; // Default to dropping all for device-level purge unless specified
-
-      const result = await CleanupService.purgeMonitoringData({
-        deviceId: id,
-        olderThanDays: parsedDays
-      });
-
-      res.json(result);
+      if (options.deviceId && !(await DeviceService.getById(options.deviceId))) {
+        res.status(404).json({ error: 'Device not found' });
+        return;
+      }
+      res.json(await CleanupService.purgeMonitoringData({ ...options, includeAdGuard: true }));
     } catch (err) {
-      console.error('[CleanupController] Error purging device monitoring data:', err);
-      res.status(500).json({ error: 'Failed to purge device monitoring telemetry' });
+      console.error('[CleanupController] Purge failed:', err);
+      res.status(500).json({ error: `Nothing confirmed as deleted: ${err instanceof Error ? err.message : 'purge failed'}` });
     }
   }
 }

@@ -79,6 +79,7 @@ export const TargetMatrix: React.FC = () => {
               <div className="min-w-0">
                 <div className="font-hud font-bold text-xs text-white truncate">{srv.name}</div>
                 <div className="text-[10px] text-cyber-mu">{srv.category}</div>
+                {srv.hint && <div className="text-[10px] text-cyber-mu leading-tight mt-1">{srv.hint}</div>}
               </div>
             </button>
           );

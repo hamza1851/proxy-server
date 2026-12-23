@@ -48,15 +48,18 @@ export class RulesController {
         res.status(400).json({ error: 'Invalid service identifier' });
         return;
       }
-      const [catalog, parental, filters] = await Promise.all([AdGuardService.getServiceCatalog(), AdGuardService.getParental(), AdGuardService.getFilters()]);
+      const [catalog, parental, safeSearch, filters] = await Promise.all([AdGuardService.getServiceCatalog(), AdGuardService.getParental(), AdGuardService.getSafeSearch(), AdGuardService.getFilters()]);
       const adult = services.includes('adult');
+      const strict = services.includes('strict');
       const trackers = services.includes('trackers');
       const success =
         catalog !== null &&
         parental !== null &&
+        safeSearch !== null &&
         filters !== null &&
         (await AdGuardService.setBlockedServices(toAdGuardServices(services, catalog))) &&
-        (parental === adult || (await AdGuardService.setGlobalAdultBlock(adult))) &&
+        (parental === adult || (await AdGuardService.setParental(adult))) &&
+        (safeSearch === strict || (await AdGuardService.setSafeSearch(strict))) &&
         (trackerFilterOn(filters) === trackers || (await AdGuardService.setGlobalTrackerBlock(trackers, filters)));
       if (!success) {
         res.status(502).json({ success: false, error: 'AdGuard Home did not accept the update' });

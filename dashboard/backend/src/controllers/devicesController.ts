@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { DeviceService } from '../services/deviceService.js';
+import { ActivityService } from '../services/activityService.js';
 import { AdGuardService } from '../services/adguardService.js';
 import { WgEasyService } from '../services/wgEasyService.js';
 import { RuleSyncService } from '../services/ruleSyncService.js';
@@ -229,6 +230,31 @@ export class DevicesController {
       });
     } catch {
       res.status(500).json({ error: 'Failed to fetch monitoring' });
+    }
+  }
+
+  /** ?since=<ISO time>: start of the range, at most 7 days back. */
+  public static async getDeviceActivity(req: Request, res: Response): Promise<void> {
+    const since = Date.parse(String(req.query.since));
+    if (Number.isNaN(since)) {
+      res.status(400).json({ error: 'since must be an ISO date' });
+      return;
+    }
+    try {
+      const device = await DeviceService.getById(req.params.id);
+      if (!device) {
+        res.status(404).json({ error: 'Device not found' });
+        return;
+      }
+      const activity = await ActivityService.getActivity(device.ip, since);
+      if (!activity) {
+        res.status(502).json({ error: 'AdGuard Home did not respond, so activity cannot be loaded' });
+        return;
+      }
+      res.json(activity);
+    } catch (err) {
+      console.error('[DevicesController] Activity failed:', err);
+      res.status(500).json({ error: 'Failed to load activity' });
     }
   }
 }

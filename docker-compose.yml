@@ -115,6 +115,8 @@ services:
       - ./wireguard-data:/etc/wireguard:ro
       # device-scoped blocklist the panel writes and AdGuard reads (AdGuard's work/userfilters/)
       - ./adguard-work/userfilters:/adguard-userfilters
+      # AdGuard's query log: "Drop monitoring data" deletes one device's rows from it (AdGuard's API can only clear everything)
+      - ./adguard-work/data:/adguard-data
     networks:
       proxy_net:
         ipv4_address: 10.2.0.50
