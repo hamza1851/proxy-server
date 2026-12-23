@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { INSTAGRAM_MEDIA_ALLOW, needsInstagramMedia, toAdGuardServices, toPanelServices } from './serviceMap.js';
+import { INSTAGRAM_MEDIA_ALLOW, INSTAGRAM_REELS_BLOCK, needsInstagramMedia, toAdGuardServices, toPanelServices } from './serviceMap.js';
 
 const catalog = [
   { id: 'tiktok', group_id: 'social_network' },
@@ -31,7 +31,14 @@ test('Instagram media is allowed only where Meta is blocked and Instagram is not
   assert.equal(needsInstagramMedia(['facebook', 'tiktok']), true);
   assert.equal(needsInstagramMedia(['facebook', 'instagram']), false);
   assert.equal(needsInstagramMedia(['tiktok']), false);
+  assert.equal(needsInstagramMedia(['facebook', 'reels']), false);
   const re = new RegExp(INSTAGRAM_MEDIA_ALLOW.slice(3, -1));
   assert.ok(re.test('instagram.fblr20-3.fna.fbcdn.net'));
   assert.ok(!re.test('scontent.xx.fbcdn.net') && !re.test('instagram.fbcdn.net.evil.com'));
+});
+
+test('the reels block covers Instagram media hosts and nothing chat or the interface needs', () => {
+  const re = new RegExp(INSTAGRAM_REELS_BLOCK.slice(1, -1));
+  for (const h of ['instagram.fblr20-3.fna.fbcdn.net', 'z-p42-instagram.fblr20-3.fna.fbcdn.net', 'scontent.cdninstagram.com', 'scontent-bom1-2.cdninstagram.com', 'scontent-fallback.cdninstagram.com']) assert.ok(re.test(h), h);
+  for (const h of ['gateway.instagram.com', 'i.instagram.com', 'graph.instagram.com', 'www.instagram.com', 'static.cdninstagram.com', 'scontent.xx.fbcdn.net', 'edge-stun.facebook.com', 'mmg.whatsapp.net']) assert.ok(!re.test(h), h);
 });
