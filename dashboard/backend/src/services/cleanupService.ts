@@ -5,6 +5,8 @@ import { QueryLogModel } from '../db/models/QueryLog.js';
 import { isDbConnected } from '../db/connection.js';
 import { ConfigService } from './configService.js';
 import { DeviceService } from './deviceService.js';
+import { AdGuardLogService } from './adguardLogService.js';
+import { ActivityService } from './activityService.js';
 import { QueryLogEntry } from '../types/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -31,6 +33,8 @@ export interface PurgeOptions {
   deviceId?: string;
   clientIp?: string;
   olderThanDays?: number; // 0 means purge ALL for this target; undefined means use retentionDays
+  /** Also delete the matching rows from AdGuard's own query log. */
+  includeAdGuard?: boolean;
 }
 
 export interface PurgeResult {
@@ -156,12 +160,10 @@ export class CleanupService {
 
     if (options.deviceId) {
       const device = await DeviceService.getById(options.deviceId);
-      if (device) {
-        targetIp = device.ip;
-        targetLabel = `${device.name} [${device.ip}]`;
-      } else {
-        targetLabel = `Device ID: ${options.deviceId}`;
-      }
+      // never fall through without a target: that would delete every device's records
+      if (!device) throw new Error(`Unknown device ${options.deviceId}`);
+      targetIp = device.ip;
+      targetLabel = `${device.name} [${device.ip}]`;
     } else if (targetIp) {
       targetLabel = `IP: ${targetIp}`;
     }
@@ -176,6 +178,9 @@ export class CleanupService {
     if (daysToUse > 0) {
       cutoffDate = new Date(Date.now() - daysToUse * 86400000);
     }
+
+    // AdGuard first: if it fails, nothing is deleted and the operator can simply retry
+    const adguardMsg = options.includeAdGuard ? await this.purgeAdGuard(cutoffDate, targetIp, options.deviceId) : '';
 
     let deletedCount = 0;
 
@@ -219,7 +224,7 @@ export class CleanupService {
       ? `older than ${daysToUse} days (prior to ${cutoffDate.toISOString().slice(0, 10)})`
       : 'ALL historical logs';
 
-    const message = `Retention Cleanup Executed: Purged ${deletedCount} monitoring query logs for ${targetLabel} (${timeframeMsg}).`;
+    const message = `Retention Cleanup Executed: Purged ${deletedCount} monitoring query logs for ${targetLabel} (${timeframeMsg}).${adguardMsg}`;
 
     console.log(`[CleanupService] ${message}`);
 
@@ -230,6 +235,22 @@ export class CleanupService {
       cutoffDate: cutoffDate ? cutoffDate.toISOString() : null,
       message
     };
+  }
+
+  /** Returns the sentence that tells the operator what was deleted. */
+  private static async purgeAdGuard(cutoff: Date | null, client?: string, deviceId?: string): Promise<string> {
+    let message: string;
+    if (!cutoff && !client) {
+      await AdGuardLogService.clearAll();
+      message = " AdGuard's whole query log and its statistics were cleared.";
+    } else if (!cutoff && client && deviceId) {
+      const removed = await AdGuardLogService.clearDevice(deviceId, client);
+      message = ` Deleted ${removed} rows from AdGuard's log; its newest rows, still in memory, are hidden here now and deleted once AdGuard saves them.`;
+    } else {
+      message = ` Deleted ${await AdGuardLogService.removeOlderThan(cutoff?.getTime() ?? Date.now(), client)} rows from AdGuard's log.`;
+    }
+    await ActivityService.rebuild();
+    return message;
   }
 
   public static async persistQueryEntries(entries: QueryLogEntry[]): Promise<void> {

@@ -73,7 +73,7 @@ export const PurgeConfirmModal: React.FC<PurgeConfirmModalProps> = ({
           </div>
           {recordEstimate !== undefined && (
             <div className="flex justify-between gap-4">
-              <dt className="text-cyber-mu flex-none">Records in target</dt>
+              <dt className="text-cyber-mu flex-none">Panel records in target</dt>
               <dd className="text-cyber-amber font-bold tabular">{recordEstimate.toLocaleString()}</dd>
             </div>
           )}
@@ -83,7 +83,7 @@ export const PurgeConfirmModal: React.FC<PurgeConfirmModalProps> = ({
           <AlertTriangle className="w-5 h-5 flex-none mt-0.5" aria-hidden />
           <div>
             <p className="font-bold mb-1">{isTotalWipe ? 'IRREVERSIBLE COMPLETE DATA PURGE' : 'PERMANENT RETENTION EXPIRY CLEANUP'}</p>
-            <p className="text-cyber-ink/80">Permanently drops matching DNS query logs from the database. This cannot be rolled back.</p>
+            <p className="text-cyber-ink/80">Permanently drops matching DNS query logs from the panel&apos;s database and from AdGuard Home&apos;s own log. This cannot be rolled back.</p>
           </div>
         </div>
 

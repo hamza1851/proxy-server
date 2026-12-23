@@ -10,6 +10,8 @@ import { connectDatabase } from './db/connection.js';
 import { CleanupService } from './services/cleanupService.js';
 import { AdGuardService } from './services/adguardService.js';
 import { RuleSyncService } from './services/ruleSyncService.js';
+import { AdGuardLogService } from './services/adguardLogService.js';
+import { ActivityService } from './services/activityService.js';
 
 export const app = express();
 
@@ -33,14 +35,13 @@ AdGuardService.ensureSetup().catch(() => {});
 
 // Initialize MongoDB Connection (resilient with local fallback)
 connectDatabase()
-  .then(() => {
+  .catch((err) => console.warn('[Database] Initial connection attempt error:', err))
+  .then(async () => {
     CleanupService.initScheduledRetentionJob();
     RuleSyncService.startScheduler();
-  })
-  .catch((err) => {
-    console.warn('[Database] Initial connection attempt error:', err);
-    CleanupService.initScheduledRetentionJob();
-    RuleSyncService.startScheduler();
+    // first: it knows which wiped rows the activity counts must leave out
+    await AdGuardLogService.startScheduler();
+    ActivityService.startScheduler();
   });
 
 // API endpoints (with auth protection)

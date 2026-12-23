@@ -15,6 +15,7 @@ router.get('/devices/:id/wg-config', DevicesController.getWireGuardConfig);
 router.get('/devices/:id/dns-setup', DevicesController.getDnsSetup);
 router.put('/devices/:id/curfew', DevicesController.setCurfew);
 router.get('/devices/:id/monitoring', DevicesController.getDeviceMonitoring);
+router.get('/devices/:id/activity', DevicesController.getDeviceActivity);
 router.post('/devices/:id/splash', SplashController.updateSplash);
 
 export default router;
