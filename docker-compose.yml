@@ -7,10 +7,15 @@ services:
     # NATs traffic to this network, AdGuard sees each phone's real 10.8.0.x address (per-device rules need that).
     cap_add:
       - NET_ADMIN
+    # The sed keeps devices away from AdGuard's own servers: by default a site blocked by Parental Control or Safe Browsing
+    # resolves to an AdGuard host, so the phone connects there and reveals its IP and the site. No API sets this.
     entrypoint:
       - /bin/sh
       - -c
-      - ip route replace 10.8.0.0/24 via 10.2.0.200; exec /opt/adguardhome/AdGuardHome --no-check-update -c /opt/adguardhome/conf/AdGuardHome.yaml -w /opt/adguardhome/work
+      - |
+        ip route replace 10.8.0.0/24 via 10.2.0.200
+        sed -i -E 's/^( *(parental|safebrowsing)_block_host:).*/\1 0.0.0.0/' /opt/adguardhome/conf/AdGuardHome.yaml
+        exec /opt/adguardhome/AdGuardHome --no-check-update -c /opt/adguardhome/conf/AdGuardHome.yaml -w /opt/adguardhome/work
     volumes:
       - ./adguard-work:/opt/adguardhome/work
       - ./adguard-conf:/opt/adguardhome/conf
