@@ -18,6 +18,7 @@ export interface ServiceDef {
 export const SERVICES: ServiceDef[] = [
   { id: 'tiktok', name: 'TikTok', shortName: 'TikTok', category: 'Distraction', mono: 'TKT', tone: 'red' },
   { id: 'instagram', name: 'Instagram', shortName: 'Instagram', category: 'Social Feed', mono: 'IGM', tone: 'red' },
+  { id: 'reels', name: 'Instagram Reels', shortName: 'Insta Reels', category: 'Short Video', mono: 'RLS', tone: 'red', deviceOnly: true, hint: 'Also stops post photos, stories, and photos & videos in chats' },
   { id: 'youtube', name: 'YouTube Shorts', shortName: 'YouTube', category: 'Video Stream', mono: 'YTS', tone: 'red' },
   { id: 'facebook', name: 'Facebook & Meta', shortName: 'Meta', category: 'Social Network', mono: 'FBK', tone: 'cyan' },
   { id: 'adult', name: 'Adult & NSFW', shortName: 'Adult', category: 'Safety Protocol', mono: '18+', tone: 'red', hint: 'Blocks adult websites' },

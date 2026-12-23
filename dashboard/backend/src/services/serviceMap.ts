@@ -11,7 +11,7 @@ export interface CatalogService {
  * AdGuard rejects a whole client update if one id is unknown, so every id must come from its catalog:
  *  - real ids (tiktok, youtube…) pass through
  *  - category ids (gambling, gaming) expand to every service in that AdGuard group
- *  - ids with no AdGuard service (adult, strict, trackers, threats) are dropped; they are enforced through other AdGuard settings
+ *  - ids with no AdGuard service (adult, strict, trackers, threats) are dropped; they are enforced through other AdGuard settings or, for reels, a rule per device
  */
 export const toAdGuardServices = (ids: string[], catalog: CatalogService[]): string[] => {
   const known = new Set(catalog.map((s) => s.id));
@@ -49,8 +49,14 @@ export const toPanelServices = (ids: string[], catalog: CatalogService[], switch
 
 /**
  * Instagram serves photos and videos from instagram.<edge>.fna.fbcdn.net, a host the facebook service blocks.
- * A device that blocks Meta but not Instagram gets this allow rule so Instagram still works.
+ * A device that blocks Meta but not Instagram or its reels gets this allow rule so Instagram still works.
  */
 export const INSTAGRAM_MEDIA_ALLOW = String.raw`@@/^instagram\.[a-z0-9.-]+\.fbcdn\.net$/`;
 
-export const needsInstagramMedia = (adguardServices: string[]): boolean => adguardServices.includes('facebook') && !adguardServices.includes('instagram');
+export const needsInstagramMedia = (adguardServices: string[]): boolean => adguardServices.includes('facebook') && !adguardServices.includes('instagram') && !adguardServices.includes('reels');
+
+/**
+ * The device-only "reels" toggle: blocks Instagram's media hosts. Reels share them with post photos, stories and chat media, so those go too.
+ * Chat and the app's own data use *.instagram.com, and static.cdninstagram.com serves the website's scripts and styles: both stay open.
+ */
+export const INSTAGRAM_REELS_BLOCK = String.raw`/^((z-p[0-9]+-)?instagram\.[a-z0-9.-]+\.fbcdn\.net|scontent[a-z0-9-]*\.cdninstagram\.com)$/`;
