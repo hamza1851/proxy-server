@@ -28,9 +28,13 @@ export interface Device {
   status: 'online' | 'offline';
   bypassed: boolean;
   blockedServices: string[];
+  /** False on devices saved before strict filtering got its own toggle, when adult included it. */
+  strictSeparate: boolean;
   customRules: string[];
   customSplash: CustomSplashConfig;
   curfew: CurfewConfig;
+  /** Set while rows wiped before this time may still be in AdGuard's memory. */
+  logsClearedAt?: string | null;
 }
 
 export interface SystemMetrics {

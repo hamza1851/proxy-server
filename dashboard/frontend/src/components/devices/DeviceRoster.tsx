@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, Smartphone, Laptop, Tv, ShieldCheck, ShieldAlert, Moon, Users } from 'lucide-react';
+import { Plus, Trash2, Smartphone, Laptop, Tv, ShieldCheck, ShieldAlert, Moon, Users, ChartColumn } from 'lucide-react';
 import { useDashboard } from '../../context/DashboardContext.js';
 import { StatusBadge } from '../common/StatusBadge.js';
 import { Panel } from '../common/Panel.js';
 import { Modal } from '../common/Modal.js';
+import { ActivityModal } from './ActivityModal.js';
 import { Device, DeviceKind } from '../../types/index.js';
 import { cn } from '../../lib/utils.js';
 
@@ -74,6 +75,7 @@ export const DeviceRoster: React.FC = () => {
   const { devices, selectedDevice, selectDevice, toggleDeviceBypass, freezeDevice, removeDevice } = useDashboard();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<Device | null>(null);
+  const [viewingActivity, setViewingActivity] = useState<Device | null>(null);
   const [busy, setBusy] = useState(false);
 
   return (
@@ -96,7 +98,7 @@ export const DeviceRoster: React.FC = () => {
               <li
                 key={device.id}
                 className={cn(
-                  'rounded-sm border transition-all duration-200 flex flex-col min-w-0',
+                  'relative rounded-sm border transition-all duration-200 flex flex-col min-w-0',
                   isSelected ? 'bg-cyber-raise border-cyber-cyan shadow-glow-cyan/30 shadow-[0_0_18px_rgba(77,225,255,0.18)]' : 'bg-cyber-card/60 border-cyber-line hover:border-cyber-cyan/40'
                 )}
               >
@@ -119,7 +121,7 @@ export const DeviceRoster: React.FC = () => {
                     <StatusBadge status={status} label={status.toUpperCase()} />
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap content-start gap-1.5 min-h-10 pr-12">
                     {isBypassed ? (
                       <StatusBadge status="bypassed" />
                     ) : (
@@ -129,6 +131,19 @@ export const DeviceRoster: React.FC = () => {
                     )}
                     {isCurfewActive && <StatusBadge status="frozen" label={scheduledOnly ? 'SCHEDULED CURFEW' : 'CURFEW LOCKDOWN'} />}
                   </div>
+                </button>
+
+                {/* sits over the card, not inside the select button: buttons can't be nested */}
+                <button
+                  type="button"
+                  className="cp-btn !absolute top-[3.25rem] right-3.5"
+                  data-tone="cyan"
+                  data-size="icon"
+                  title="View Internet Activity"
+                  aria-label={`View internet activity of ${device.name}`}
+                  onClick={() => setViewingActivity(device)}
+                >
+                  <ChartColumn className="w-4 h-4" aria-hidden />
                 </button>
 
                 <div className="grid grid-cols-2 gap-2 p-3.5 pt-2.5 mt-1 border-t border-cyber-line">
@@ -172,6 +187,7 @@ export const DeviceRoster: React.FC = () => {
           })}
         </ul>
       )}
+      {viewingActivity && <ActivityModal device={viewingActivity} onClose={() => setViewingActivity(null)} />}
       {adding && <AddDeviceModal onClose={() => setAdding(false)} />}
       {removing && (
         <Modal

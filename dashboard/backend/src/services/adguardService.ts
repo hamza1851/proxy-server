@@ -30,6 +30,8 @@ export class AdGuardService {
   /** Why the last AdGuard call failed (null = healthy). Surfaced in the UI so the fix is obvious. */
   public static issue: AdGuardIssue = null;
   private static lastSetupTry = 0;
+  /** Client → time (ms) its log was wiped; older rows AdGuard still holds in memory are left out of every read. */
+  public static clearedAt = new Map<string, number>();
 
   /**
    * First-run wizard auto-provisioning: before setup AdGuard only listens on :3000 and nothing on :80 works.
@@ -104,14 +106,34 @@ export class AdGuardService {
     return { live: false, data: { num_dns_queries: 0, num_blocked_filtering: 0, num_replaced_safebrowsing: 0, num_replaced_parental: 0, avg_processing_time: 0 } };
   }
 
-  /** Raw (live) query log, or null when AdGuard can't be reached. */
-  private static async fetchLiveQueryLog(limit: number): Promise<QueryLogEntry[] | null> {
+  private static async post(path: string): Promise<boolean> {
     try {
-      const res = await this.call(`/control/querylog?limit=${limit}`);
+      return (await this.call(path, { method: 'POST' })).ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Deletes the whole query log, saved and in memory. */
+  public static clearQueryLog(): Promise<boolean> {
+    return this.post('/control/querylog_clear');
+  }
+
+  public static resetStats(): Promise<boolean> {
+    return this.post('/control/stats_reset');
+  }
+
+  /**
+   * One page of the live query log, newest first, or null when AdGuard can't be reached.
+   * `olderThan` must be the `oldest` value of the previous page (empty on the last one): AdGuard only accepts a timestamp that exists in its log.
+   */
+  public static async getQueryLogPage(limit: number, olderThan = '', timeoutMs = TIMEOUT_MS): Promise<{ entries: QueryLogEntry[]; oldest: string } | null> {
+    try {
+      const res = await this.call(`/control/querylog?limit=${limit}&older_than=${encodeURIComponent(olderThan)}`, { signal: AbortSignal.timeout(timeoutMs) });
       if (!res.ok) return null;
       const data: any = await res.json();
       if (!Array.isArray(data.data)) return null;
-      return data.data.map((item: any, idx: number): QueryLogEntry => {
+      const rows = data.data.map((item: any, idx: number): QueryLogEntry => {
         const blocked = isBlockedReason(item.reason);
         // DoT/DoH clients all arrive from the rootlesskit gateway IP; their ClientID is what tells them apart
         const client = item.client_id || item.client || '';
@@ -128,9 +150,15 @@ export class AdGuardService {
           elapsedMs: Math.round((Number(item.elapsedMs) || 0) * 1000) / 1000
         };
       });
+      const entries = rows.filter((row: QueryLogEntry) => Date.parse(row.time) >= (this.clearedAt.get(row.clientIp) ?? 0));
+      return { entries, oldest: rows.length ? data.oldest : '' };
     } catch {
       return null;
     }
+  }
+
+  private static async fetchLiveQueryLog(limit: number): Promise<QueryLogEntry[] | null> {
+    return (await this.getQueryLogPage(limit))?.entries ?? null;
   }
 
   public static async getQueryLog(limit = 35): Promise<Sourced<QueryLogEntry[]>> {
@@ -174,7 +202,7 @@ export class AdGuardService {
 
   private static catalog: CatalogService[] | null = null;
 
-  /** Every blocked-service id AdGuard knows, with its group. Cached: the payload carries icons and only changes with AdGuard upgrades. */
+  /** Every blocked-service AdGuard knows, with its group and domain rules. Cached: the payload carries icons and only changes with AdGuard upgrades. */
   public static async getServiceCatalog(): Promise<CatalogService[] | null> {
     if (this.catalog) return this.catalog;
     try {
@@ -182,7 +210,7 @@ export class AdGuardService {
       if (!res.ok) return null;
       const data: any = await res.json();
       if (!Array.isArray(data.blocked_services)) return null;
-      this.catalog = data.blocked_services.map((s: CatalogService) => ({ id: s.id, group_id: s.group_id }));
+      this.catalog = data.blocked_services.map((s: CatalogService) => ({ id: s.id, group_id: s.group_id, name: s.name, rules: s.rules }));
       return this.catalog;
     } catch {
       return null;
@@ -213,21 +241,36 @@ export class AdGuardService {
     }
   }
 
-  /** The panel's global adult toggle: Parental Control and Safe Search on every engine, together. */
-  public static async setGlobalAdultBlock(on: boolean): Promise<boolean> {
+  /** Global forced Safe Search, the panel's strict toggle. Null when unreachable. */
+  public static async getSafeSearch(): Promise<boolean | null> {
     try {
-      const parental = await this.call(`/control/parental/${on ? 'enable' : 'disable'}`, { method: 'POST' });
-      const safeSearch = await this.call('/control/safesearch/settings', { method: 'PUT', body: JSON.stringify({ ...FORCED_SAFE_SEARCH, enabled: on }) });
-      return parental.ok && safeSearch.ok;
+      const res = await this.call('/control/safesearch/status');
+      if (!res.ok) return null;
+      const { enabled }: any = await res.json();
+      return Boolean(enabled);
+    } catch {
+      return null;
+    }
+  }
+
+  /** The panel's global adult toggle. */
+  public static setParental(on: boolean): Promise<boolean> {
+    return this.post(`/control/parental/${on ? 'enable' : 'disable'}`);
+  }
+
+  /** The panel's global strict toggle: Safe Search on every engine. */
+  public static async setSafeSearch(on: boolean): Promise<boolean> {
+    try {
+      return (await this.call('/control/safesearch/settings', { method: 'PUT', body: JSON.stringify({ ...FORCED_SAFE_SEARCH, enabled: on }) })).ok;
     } catch {
       return false;
     }
   }
 
-  /** Global blocks as panel toggles (gambling, gaming, adult, trackers…) instead of raw AdGuard ids. */
+  /** Global blocks as panel toggles (gambling, gaming, adult, strict, trackers…) instead of raw AdGuard ids. */
   public static async getPanelServices(): Promise<Sourced<string[]>> {
-    const [{ data, live }, catalog, parental, filters] = await Promise.all([this.getBlockedServices(), this.getServiceCatalog(), this.getParental(), this.getFilters()]);
-    const switchedOn = [...(parental ? ['adult'] : []), ...(filters && trackerFilterOn(filters) ? ['trackers'] : [])];
+    const [{ data, live }, catalog, parental, safeSearch, filters] = await Promise.all([this.getBlockedServices(), this.getServiceCatalog(), this.getParental(), this.getSafeSearch(), this.getFilters()]);
+    const switchedOn = [...(parental ? ['adult'] : []), ...(safeSearch ? ['strict'] : []), ...(filters && trackerFilterOn(filters) ? ['trackers'] : [])];
     return { data: toPanelServices(data, catalog || [], switchedOn), live };
   }
 

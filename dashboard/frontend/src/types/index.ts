@@ -101,6 +101,28 @@ export interface DeviceMonitoringStats {
   dataSource?: 'live' | 'offline';
 }
 
+export interface ActivityTally {
+  count: number;
+  blocked: number;
+}
+
+export interface ActivityItem extends ActivityTally {
+  name: string;
+  kind: 'app' | 'site';
+  category: string;
+}
+
+export interface DeviceActivity {
+  total: number;
+  blocked: number;
+  /** Half-hour slots that had traffic; start is epoch ms. */
+  timeline: (ActivityTally & { start: number })[];
+  categories: (ActivityTally & { id: string })[];
+  /** Most used first, up to 10 per category and kind. */
+  items: ActivityItem[];
+  lastSeen: string | null;
+}
+
 export type TabType = 'global' | 'devices' | 'splash' | 'configs';
 
 export interface SystemConfigItem {

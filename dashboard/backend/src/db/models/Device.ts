@@ -31,9 +31,11 @@ const DeviceSchema = new Schema({
   status: { type: String, enum: ['online', 'offline', 'active'], default: 'online' },
   bypassed: { type: Boolean, default: false },
   blockedServices: { type: [String], default: [] },
+  strictSeparate: { type: Boolean, default: false },
   customRules: { type: [String], default: [] },
   customSplash: { type: CustomSplashSchema, default: () => ({}) },
-  curfew: { type: CurfewSchema, default: () => ({}) }
+  curfew: { type: CurfewSchema, default: () => ({}) },
+  logsClearedAt: { type: String, default: null }
 }, {
   timestamps: true,
   toJSON: {
